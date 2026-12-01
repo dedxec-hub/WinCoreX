@@ -1,92 +1,17 @@
-<div align="center">
-  
-  # WINCORE X #
+# WinCore X v1.0.0
 
-<img width="128" height="128" alt="app-icon" src="https://github.com/user-attachments/assets/7ba43471-844b-46c7-90a0-fd4a3b0bd339" />
+Initial release of WinCore X.
 
-</div>
+### ◈ DOWNLOAD
+- Portable Edition — ZIP package
+- Installer Edition — Windows setup
 
-### ADVANCED WINDOWS SYSTEM MANAGEMENT
+### ◈ SECURITY
+[**Click Here to View VirusTotal Scan**](https://www.kisa.link/TkVIo)
 
-<img width="700" alt="WinCore X" src="https://github.com/user-attachments/assets/4d5eb827-7d48-4a92-8cd9-3b6a87c9c440" />
+### ◈ INFORMATION
+WinCore X is a Windows system management and optimization application.
 
-A unified system management and optimization platform for Windows 10 & 11.
-
-WinCore X brings essential Windows administration, performance monitoring, security management and maintenance utilities together in a single, modern desktop application.
-
-**SYSTEM CONTROL  /  PERFORMANCE  /  SECURITY  /  MAINTENANCE**
-
----
-
-### ◈ PLATFORM FEATURES
-
-| SYSTEM | MANAGEMENT | SECURITY |
-|:---|:---|:---|
-| CPU & RAM Monitoring | DNS Configuration | Windows Defender |
-| Disk Monitoring | Network Optimization | Firewall Management |
-| Hardware Information | Application Updates | Security Scanning |
-| System Diagnostics | Startup Management | Firewall Rules |
-
-<img width="700" alt="Ekran görüntüsü 2026-12-02 011256" src="https://github.com/user-attachments/assets/21e17011-0afe-4912-8ce4-881cab5a67f4" />
-
-| OPTIMIZATION | MAINTENANCE | ADVANCED TOOLS |
-|:---|:---|:---|
-| System Cleanup | SFC & DISM | Windows Services |
-| Memory Management | Windows Update | Activation Status |
-| Gaming Optimization | Backup & Recovery | Hardware Details |
-| Smart Recommendations | Change History | System Configuration |
-
----
-
-### ◈ USER INTERFACE
-
-Minimalist design language focused on clarity, usability and consistency.
-
-- Dark / Light Interface
-- Black / Anthracite / Turquoise Visual Identity
-- Turkish / English Localization
-- Real-time System Dashboard
-- Persistent User Preferences
-- Controlled Administrator Access
-<img width="700" alt="Ekran görüntüsü 2026-12-02 011231" src="https://github.com/user-attachments/assets/6f0c6faa-47c7-462f-a333-5982c12d5167" />
-
-### ◈ DISTRIBUTION
-
-**INSTALLER EDITION**  ·  Standard Windows installation
-
-**PORTABLE EDITION**  ·  Standalone application package
-
-Both editions are designed to provide equivalent functionality.
-
-**UPDATE INFRASTRUCTURE**
-- GitHub Releases integration
-- Automatic update checks
-- Version management
-- Integrity verification
-- User configuration preservation
-- Update recovery support
-
-### ◈ TECHNOLOGY STACK
-
-`RUST`  `TAURI 2`  `REACT`  `TYPESCRIPT`  `TAILWIND CSS`
-
-### ◈ CORE PRINCIPLES
-
-**SECURITY** — Controlled access and explicit approval for sensitive operations.
-
-**RELIABILITY** — Consistent operation handling and transparent error reporting.
-
-**INTEGRITY** — Protection against unintended system modifications.
-
-**CONTROL** — Users remain in control of every critical operation.
-
----
-
-
-<div align="center">
-
-**WINCORE X**
-
-*One Platform. Complete System Control. POWERED BY DEDXEC*
-
-</div>
+**Developer:** DEDXEC
+**Version:** 1.0.0
+**Platform:** Windows 10 / 11
