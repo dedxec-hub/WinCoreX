@@ -1,6 +1,6 @@
 # WINCORE X
 
-<img width="500" alt="app-icon" src="https://github.com/user-attachments/assets/5bcf7f1e-1d1c-4c44-9efb-8cd6afde0d7f" />
+<img width="32" height="32" alt="app-icon" src="https://github.com/user-attachments/assets/5bcf7f1e-1d1c-4c44-9efb-8cd6afde0d7f" />
 
 ### ADVANCED WINDOWS SYSTEM MANAGEMENT
 
