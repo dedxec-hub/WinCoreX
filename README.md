@@ -1,7 +1,10 @@
 <div align="center">
-  # WINCORE X
-</div>
+  
+  **#WINCORE X#**
+
 <img width="128" height="128" alt="app-icon" src="https://github.com/user-attachments/assets/7ba43471-844b-46c7-90a0-fd4a3b0bd339" />
+
+</div>
 
 ### ADVANCED WINDOWS SYSTEM MANAGEMENT
 
