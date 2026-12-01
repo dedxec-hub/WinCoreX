@@ -1,6 +1,7 @@
 # WINCORE X
 ### ADVANCED WINDOWS SYSTEM MANAGEMENT
-<img width="1919" height="1032" alt="Ekran görüntüsü 2026-12-02 011231" src="https://github.com/user-attachments/assets/6f0c6faa-47c7-462f-a333-5982c12d5167" />
+
+<img width="1919" height="1031" alt="Ekran görüntüsü 2026-12-02 011158" src="https://github.com/user-attachments/assets/4d5eb827-7d48-4a92-8cd9-3b6a87c9c440" />
 
 A unified system management and optimization platform for Windows 10 & 11.
 
@@ -70,7 +71,8 @@ Both editions are designed to provide equivalent functionality.
 **CONTROL** — Users remain in control of every critical operation.
 
 ---
-<img width="1919" height="1031" alt="Ekran görüntüsü 2026-12-02 011158" src="https://github.com/user-attachments/assets/4d5eb827-7d48-4a92-8cd9-3b6a87c9c440" />
+<img width="1919" height="1032" alt="Ekran görüntüsü 2026-12-02 011231" src="https://github.com/user-attachments/assets/6f0c6faa-47c7-462f-a333-5982c12d5167" />
+
 
 <div align="center">
 
