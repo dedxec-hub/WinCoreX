@@ -1,5 +1,6 @@
 # WINCORE X
 ### ADVANCED WINDOWS SYSTEM MANAGEMENT
+(<img width="1919" height="1031" alt="Ekran görüntüsü 2026-12-02 011158" src="https://github.com/user-attachments/assets/4d5eb827-7d48-4a92-8cd9-3b6a87c9c440" />)
 
 A unified system management and optimization platform for Windows 10 & 11.
 
