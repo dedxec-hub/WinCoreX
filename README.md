@@ -1,4 +1,7 @@
 # WINCORE X
+
+<img width="500" alt="app-icon" src="https://github.com/user-attachments/assets/5bcf7f1e-1d1c-4c44-9efb-8cd6afde0d7f" />
+
 ### ADVANCED WINDOWS SYSTEM MANAGEMENT
 
 <img width="700" alt="WinCore X" src="https://github.com/user-attachments/assets/4d5eb827-7d48-4a92-8cd9-3b6a87c9c440" />
@@ -80,6 +83,6 @@ Both editions are designed to provide equivalent functionality.
 
 **WINCORE X**
 
-*One Platform. Complete System Control. powered by DedXec*
+*One Platform. Complete System Control. POWERED BY DEDXEC*
 
 </div>
