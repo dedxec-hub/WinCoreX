@@ -71,7 +71,7 @@ Both editions are designed to provide equivalent functionality.
 **CONTROL** — Users remain in control of every critical operation.
 
 ---
-<img width="1919" height="1032" alt="Ekran görüntüsü 2026-12-02 011231" src="https://github.com/user-attachments/assets/6f0c6faa-47c7-462f-a333-5982c12d5167" />
+<img width="700" alt="Ekran görüntüsü 2026-12-02 011231" src="https://github.com/user-attachments/assets/6f0c6faa-47c7-462f-a333-5982c12d5167" />
 
 
 <div align="center">
