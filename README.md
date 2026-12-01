@@ -1,40 +1,79 @@
-WinCore X is a modern Windows 10/11 management and optimization application that brings performance monitoring, system maintenance, security controls and essential Windows utilities together in one centralized platform.
+# WINCORE X
+### ADVANCED WINDOWS SYSTEM MANAGEMENT
 
-⚡ Performance • 🛡️ Security • ⚙️ System Control • 🔧 Maintenance
-Module	Capabilities
-📊 System Overview	Live CPU, RAM and disk monitoring
-🚀 Optimization	System cleanup, performance tuning, gaming mode
-🛡️ Security	Windows Defender, Firewall and security controls
-🌐 Network & DNS	DNS profiles, network reset and configuration backup
-💾 Memory Manager	RAM monitoring and manual memory optimization
-📦 App Manager	WinGet updates, installed apps and startup management
-🔧 Windows Tools	SFC, DISM, Windows Update and Services
-🖥️ System Info	CPU, GPU, VRAM, RAM, motherboard and BIOS
-🧠 Smart Optimization	System analysis and user-controlled recommendations
-🔄 Backup & Recovery	Change history, backups and supported rollback operations
-- Modern, minimalist desktop interface
-- Dark and light theme support
-- Anthracite, black and turquoise design language
-- Turkish and English language support
-- Persistent user preferences
-- Controlled administrator permissions through UAC
-Installer Edition — Standard Windows installation package.
+A unified system management and optimization platform for Windows 10 & 11.
 
-Portable Edition — Run without traditional installation.
+WinCore X brings essential Windows administration, performance monitoring, security management and maintenance utilities together in a single, modern desktop application.
 
-Both editions offer the same core functionality.
+**SYSTEM CONTROL  /  PERFORMANCE  /  SECURITY  /  MAINTENANCE**
+
+---
+
+### ◈ PLATFORM FEATURES
+
+| SYSTEM | MANAGEMENT | SECURITY |
+|:---|:---|:---|
+| CPU & RAM Monitoring | DNS Configuration | Windows Defender |
+| Disk Monitoring | Network Optimization | Firewall Management |
+| Hardware Information | Application Updates | Security Scanning |
+| System Diagnostics | Startup Management | Firewall Rules |
+
+| OPTIMIZATION | MAINTENANCE | ADVANCED TOOLS |
+|:---|:---|:---|
+| System Cleanup | SFC & DISM | Windows Services |
+| Memory Management | Windows Update | Activation Status |
+| Gaming Optimization | Backup & Recovery | Hardware Details |
+| Smart Recommendations | Change History | System Configuration |
+
+---
+
+### ◈ USER INTERFACE
+
+Minimalist design language focused on clarity, usability and consistency.
+
+- Dark / Light Interface
+- Black / Anthracite / Turquoise Visual Identity
+- Turkish / English Localization
+- Real-time System Dashboard
+- Persistent User Preferences
+- Controlled Administrator Access
+
+### ◈ DISTRIBUTION
+
+**INSTALLER EDITION**  ·  Standard Windows installation
+
+**PORTABLE EDITION**  ·  Standalone application package
+
+Both editions are designed to provide equivalent functionality.
+
+**UPDATE INFRASTRUCTURE**
 - GitHub Releases integration
 - Automatic update checks
-- Version tracking and release notes
-- Settings preservation during updates
-- Update integrity verification
-- Recovery support for failed updates
-Rust · Tauri 2 · React · TypeScript · Tailwind CSS
-Security — Appropriate permissions and user approval for sensitive operations.
+- Version management
+- Integrity verification
+- User configuration preservation
+- Update recovery support
 
-Reliability — Clear operation results and error reporting.
+### ◈ TECHNOLOGY STACK
 
-Transparency — Users can understand what each operation changes.
+`RUST`  `TAURI 2`  `REACT`  `TYPESCRIPT`  `TAILWIND CSS`
 
-Control — No critical system modifications without explicit consent.
-Complete Control. Better Performance.
+### ◈ CORE PRINCIPLES
+
+**SECURITY** — Controlled access and explicit approval for sensitive operations.
+
+**RELIABILITY** — Consistent operation handling and transparent error reporting.
+
+**INTEGRITY** — Protection against unintended system modifications.
+
+**CONTROL** — Users remain in control of every critical operation.
+
+---
+
+<div align="center">
+
+**WINCORE X**
+
+*One Platform. Complete System Control.*
+
+</div>
