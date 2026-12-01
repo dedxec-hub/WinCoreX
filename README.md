@@ -80,6 +80,6 @@ Both editions are designed to provide equivalent functionality.
 
 **WINCORE X**
 
-*One Platform. Complete System Control.*
+*One Platform. Complete System Control. powered by DedXec*
 
 </div>
