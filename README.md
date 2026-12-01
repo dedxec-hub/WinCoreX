@@ -20,6 +20,8 @@ WinCore X brings essential Windows administration, performance monitoring, secur
 | Hardware Information | Application Updates | Security Scanning |
 | System Diagnostics | Startup Management | Firewall Rules |
 
+<img width="700" alt="Ekran görüntüsü 2026-12-02 011256" src="https://github.com/user-attachments/assets/21e17011-0afe-4912-8ce4-881cab5a67f4" />
+
 | OPTIMIZATION | MAINTENANCE | ADVANCED TOOLS |
 |:---|:---|:---|
 | System Cleanup | SFC & DISM | Windows Services |
@@ -39,6 +41,7 @@ Minimalist design language focused on clarity, usability and consistency.
 - Real-time System Dashboard
 - Persistent User Preferences
 - Controlled Administrator Access
+<img width="700" alt="Ekran görüntüsü 2026-12-02 011231" src="https://github.com/user-attachments/assets/6f0c6faa-47c7-462f-a333-5982c12d5167" />
 
 ### ◈ DISTRIBUTION
 
@@ -71,7 +74,6 @@ Both editions are designed to provide equivalent functionality.
 **CONTROL** — Users remain in control of every critical operation.
 
 ---
-<img width="700" alt="Ekran görüntüsü 2026-12-02 011231" src="https://github.com/user-attachments/assets/6f0c6faa-47c7-462f-a333-5982c12d5167" />
 
 
 <div align="center">
