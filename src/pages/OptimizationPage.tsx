@@ -1,0 +1,789 @@
+import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronRight,
+  CircleDot,
+  Eraser,
+  Gauge,
+  Gamepad2,
+  Globe2,
+  HardDrive,
+  ListChecks,
+  MonitorCog,
+  Network,
+  RefreshCcw,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  Wifi,
+  Zap,
+} from "lucide-react";
+import { api, normalizeError } from "../lib/api";
+import { useI18n } from "../lib/i18n";
+import { useApp } from "../lib/app-context";
+import type {
+  CleanupOption,
+  CleanupResult,
+  VisualEffectMode,
+} from "../lib/types";
+import { cn, formatBytes } from "../lib/utils";
+import { useConfirm } from "../components/ConfirmProvider";
+import { useToast } from "../components/ToastProvider";
+import { Badge, RiskBadge } from "../components/Badges";
+import {
+  Button,
+  Card,
+  CardHeader,
+  InlineNotice,
+  PageHeader,
+  Progress,
+} from "../components/ui";
+import type { PageId } from "../components/Sidebar";
+
+type Tab = "clean" | "gaming" | "network";
+
+const cleanupMeta: Record<
+  string,
+  { icon: ReactNode; risk: "safe" | "attention" | "critical" }
+> = {
+  temp: { icon: <Trash2 size={14} />, risk: "safe" },
+  windows_temp: { icon: <Trash2 size={14} />, risk: "safe" },
+  prefetch: { icon: <Zap size={14} />, risk: "safe" },
+  browser: { icon: <Globe2 size={14} />, risk: "safe" },
+  thumbnail: { icon: <MonitorCog size={14} />, risk: "safe" },
+  dns_cache: { icon: <Network size={14} />, risk: "safe" },
+  delivery_optimization: { icon: <HardDrive size={14} />, risk: "attention" },
+  windows_update_cache: { icon: <RefreshCcw size={14} />, risk: "attention" },
+  recycle_bin: { icon: <Trash2 size={14} />, risk: "attention" },
+};
+
+export function OptimizationPage({
+  onNavigate,
+}: {
+  onNavigate: (page: PageId) => void;
+}) {
+  const { t } = useI18n();
+  const { isAdmin, refreshSnapshot } = useApp();
+  const { confirm } = useConfirm();
+  const toast = useToast();
+  const [tab, setTab] = useState<Tab>("clean");
+  const [options, setOptions] = useState<CleanupOption[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [cleaning, setCleaning] = useState<string | null>(null);
+  const [lastResult, setLastResult] = useState<CleanupResult | null>(null);
+  const [visualEffects, setVisualEffects] = useState<string>("");
+  const [gameMode, setGameMode] = useState(false);
+  const [gameBusy, setGameBusy] = useState(false);
+  const [networkBusy, setNetworkBusy] = useState<string | null>(null);
+
+  const visualOptions: {
+    mode: VisualEffectMode;
+    label: string;
+    sublabel: string;
+  }[] = [
+    {
+      mode: "default",
+      label: t("opt.visual.default"),
+      sublabel: "Windows",
+    },
+    {
+      mode: "performance",
+      label: t("opt.visual.performance"),
+      sublabel: "Performance",
+    },
+    {
+      mode: "quality",
+      label: t("opt.visual.quality"),
+      sublabel: "Quality",
+    },
+  ];
+
+  useEffect(() => {
+    let active = true;
+    api
+      .cleanupOptions()
+      .then((items) => {
+        if (!active) return;
+        setOptions(items);
+        setSelected(
+          items.filter((item) => item.selected).map((item) => item.id),
+        );
+      })
+      .catch((error) => {
+        toast.error(t("error.prefix"), normalizeError(error).message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    api
+      .getVisualEffects()
+      .then((value) => {
+        if (active) setVisualEffects(value);
+      })
+      .catch(() => undefined);
+    api
+      .getGameMode()
+      .then((value) => {
+        if (active) setGameMode(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [t, toast]);
+
+  const selectedOptions = useMemo(
+    () => options.filter((option) => selected.includes(option.id)),
+    [options, selected],
+  );
+  const attentionSelected = selectedOptions.some(
+    (option) => option.risk !== "safe",
+  );
+
+  const toggleOption = (id: string) => {
+    setSelected((previous) =>
+      previous.includes(id)
+        ? previous.filter((value) => value !== id)
+        : [...previous, id],
+    );
+    setLastResult(null);
+  };
+
+  const selectPreset = (preset: "quick" | "advanced" | "all") => {
+    if (preset === "quick") {
+      setSelected(
+        options
+          .filter((option) =>
+            ["temp", "windows_temp", "browser", "thumbnail", "dns_cache"].includes(
+              option.id,
+            ),
+          )
+          .map((option) => option.id),
+      );
+    } else if (preset === "advanced") {
+      setSelected(
+        options
+          .filter((option) => option.id !== "recycle_bin")
+          .map((option) => option.id),
+      );
+    } else {
+      setSelected(options.map((option) => option.id));
+    }
+    setLastResult(null);
+  };
+
+  const clean = async (ids: string[]) => {
+    if (ids.length === 0) {
+      toast.warning(t("opt.noneSelected"));
+      return;
+    }
+    const includesRecycle = ids.includes("recycle_bin");
+    const includesUpdate = ids.includes("windows_update_cache");
+    const result = await confirm({
+      title: t("opt.cleanTitle"),
+      description: t("opt.confirmClean", { count: ids.length }),
+      impact: `${t("opt.cleanImpact")}${includesRecycle ? `\n${t("opt.recycleWarning")}` : ""}${includesUpdate ? `\n${t("clean.windows_update_cache.desc")}` : ""}`,
+      risk: includesUpdate ? "attention" : "safe",
+      backupSupported: false,
+      requiresAdmin: includesUpdate,
+      confirmLabel: t("opt.runSelected"),
+    });
+    if (!result.confirmed) return;
+    setCleaning(ids.length > 5 ? "advanced" : "quick");
+    setLastResult(null);
+    try {
+      const cleanup = await api.runCleanup(ids, false);
+      setLastResult(cleanup);
+      toast.success(
+        t("opt.cleanSuccess"),
+        `${formatBytes(cleanup.freed_bytes)} · ${cleanup.removed_files} ${t("opt.removed").toLowerCase()}`,
+      );
+      await refreshSnapshot();
+    } catch (error) {
+      toast.error(t("error.prefix"), normalizeError(error).message);
+    } finally {
+      setCleaning(null);
+    }
+  };
+
+  const applyVisual = async (mode: VisualEffectMode) => {
+    const result = await confirm({
+      title: t("opt.visualEffects"),
+      description: t(`opt.visual.${mode}`),
+      impact: t(`visual.${mode}`),
+      risk: "attention",
+      backupSupported: true,
+      requiresAdmin: true,
+      confirmLabel: t("common.apply"),
+    });
+    if (!result.confirmed) return;
+    try {
+      await api.setVisualEffects(mode, result.backup);
+      toast.success(t("common.success"), t(`opt.visual.${mode}`));
+      setVisualEffects(await api.getVisualEffects());
+    } catch (error) {
+      toast.error(t("error.prefix"), normalizeError(error).message);
+    }
+  };
+
+  const toggleGameMode = async () => {
+    const enabled = !gameMode;
+    const result = await confirm({
+      title: t("opt.gameMode"),
+      description: enabled ? t("opt.gameModeOn") : t("opt.gameModeOff"),
+      impact: t("gaming.impact"),
+      risk: "attention",
+      backupSupported: true,
+      requiresAdmin: true,
+      confirmLabel: enabled ? t("opt.enable") : t("opt.disable"),
+    });
+    if (!result.confirmed) return;
+    setGameBusy(true);
+    try {
+      await api.setGameMode(enabled, result.backup);
+      setGameMode(enabled);
+      toast.success(
+        enabled ? t("gaming.enabled") : t("gaming.disabled"),
+      );
+    } catch (error) {
+      toast.error(t("error.prefix"), normalizeError(error).message);
+    } finally {
+      setGameBusy(false);
+    }
+  };
+
+  const networkAction = async (
+    action: "optimize" | "winsock" | "dns" | "tcpip",
+  ) => {
+    const titles = {
+      optimize: t("opt.optimizeNetwork"),
+      winsock: t("opt.resetWinsock"),
+      dns: t("opt.resetDns"),
+      tcpip: t("opt.resetTcpip"),
+    };
+    const descriptions = {
+      optimize: t("opt.optimizeNetworkDesc"),
+      winsock: t("opt.resetWinsockDesc"),
+      dns: t("opt.resetDnsDesc"),
+      tcpip: t("opt.resetTcpipDesc"),
+    };
+    const result = await confirm({
+      title: titles[action],
+      description: descriptions[action],
+      impact: t("network.impact"),
+      risk: action === "tcpip" ? "critical" : "attention",
+      backupSupported: action === "optimize" || action === "tcpip",
+      requiresAdmin: true,
+      confirmLabel: t("common.apply"),
+    });
+    if (!result.confirmed) return;
+    setNetworkBusy(action);
+    try {
+      if (action === "optimize") {
+        await api.optimizeNetwork(result.backup);
+      } else {
+        await api.resetNetwork(action, result.backup);
+      }
+      toast.success(titles[action], t("opt.restartRequired"));
+    } catch (error) {
+      toast.error(t("error.prefix"), normalizeError(error).message);
+    } finally {
+      setNetworkBusy(null);
+    }
+  };
+
+  return (
+    <div className="reveal mx-auto w-full max-w-[1420px]">
+      <PageHeader
+        eyebrow={t("nav.optimization")}
+        title={t("opt.title")}
+        description={t("opt.subtitle")}
+        action={
+          <div className="flex items-center gap-1 rounded-[9px] border border-[var(--border)] bg-[var(--panel)] p-1">
+            <button
+              type="button"
+              className="tab"
+              data-active={tab === "clean"}
+              onClick={() => setTab("clean")}
+            >
+              <Eraser size={13} />
+              {t("opt.tab.clean")}
+            </button>
+            <button
+              type="button"
+              className="tab"
+              data-active={tab === "gaming"}
+              onClick={() => setTab("gaming")}
+            >
+              <Gamepad2 size={13} />
+              {t("opt.tab.gaming")}
+            </button>
+            <button
+              type="button"
+              className="tab"
+              data-active={tab === "network"}
+              onClick={() => setTab("network")}
+            >
+              <Network size={13} />
+              {t("opt.tab.network")}
+            </button>
+          </div>
+        }
+      />
+
+      {tab === "clean" && (
+        <div className="grid grid-cols-12 gap-4">
+          <div className="col-span-8 space-y-4">
+            <Card>
+              <CardHeader
+                title={t("opt.cleanTitle")}
+                description={t("opt.cleanDesc")}
+                icon={<ListChecks size={14} />}
+                action={
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => selectPreset("quick")}
+                    >
+                      {t("dashboard.quickClean")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => selectPreset("advanced")}
+                    >
+                      {t("opt.tab.clean")} +
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => selectPreset("all")}
+                    >
+                      {t("opt.selectAll")}
+                    </Button>
+                  </div>
+                }
+              />
+              <div className="p-3">
+                {loading ? (
+                  <div className="space-y-2 p-1">
+                    {Array.from({ length: 6 }).map((_, index) => (
+                      <div key={index} className="skeleton h-12 w-full" />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {options.map((option) => {
+                      const meta = cleanupMeta[option.id];
+                      const checked = selected.includes(option.id);
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          onClick={() => toggleOption(option.id)}
+                          className={cn(
+                            "group flex items-start gap-3 rounded-[9px] border p-3 text-left transition-all",
+                            checked
+                              ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
+                              : "border-[var(--border)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "mt-0.5 grid h-4 w-4 flex-none place-items-center rounded-[4px] border",
+                              checked
+                                ? "border-[var(--accent)] bg-[var(--accent)] text-[#041312]"
+                                : "border-[var(--border-strong)]",
+                            )}
+                          >
+                            {checked && <Check size={10} strokeWidth={3} />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center justify-between gap-2">
+                              <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--text)]">
+                                <span className="text-[var(--muted)]">
+                                  {meta?.icon}
+                                </span>
+                                {t(`clean.${option.id}`)}
+                              </span>
+                              <RiskBadge
+                                level={option.risk}
+                                showIcon={option.risk !== "safe"}
+                              />
+                            </span>
+                            <span className="mt-1 block text-[10px] leading-[1.5] text-[var(--muted)]">
+                              {t(`clean.${option.id}.desc`)}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] px-1 pt-3">
+                  <div className="flex items-center gap-2 text-[10.5px] text-[var(--muted)]">
+                    <CircleDot size={12} className="text-[var(--accent)]" />
+                    {t("opt.selected", { count: selected.length })}
+                    {attentionSelected && (
+                      <Badge tone="warning">{t("risk.attention")}</Badge>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<Sparkles size={13} />}
+                      loading={cleaning === "quick"}
+                      disabled={cleaning !== null || selected.length === 0}
+                      onClick={() => void clean(selected)}
+                    >
+                      {t("opt.runSelected")}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            {lastResult && (
+              <Card className="p-4">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="grid h-8 w-8 place-items-center rounded-[8px] bg-[var(--success-soft)] text-[var(--success)]">
+                      <Check size={16} />
+                    </div>
+                    <div>
+                      <div className="text-[12px] font-semibold text-[var(--text)]">
+                        {t("opt.lastResult")}
+                      </div>
+                      <div className="text-[10px] text-[var(--muted)]">
+                        {lastResult.summary}
+                      </div>
+                    </div>
+                  </div>
+                  <Badge tone="success">
+                    {(lastResult.duration_ms / 1000).toFixed(1)} sn
+                  </Badge>
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <ResultStat
+                    label={t("opt.freed")}
+                    value={formatBytes(lastResult.freed_bytes)}
+                  />
+                  <ResultStat
+                    label={t("opt.removed")}
+                    value={lastResult.removed_files.toLocaleString()}
+                  />
+                  <ResultStat
+                    label={t("opt.skipped")}
+                    value={lastResult.skipped_files.toLocaleString()}
+                  />
+                </div>
+              </Card>
+            )}
+          </div>
+
+          <div className="col-span-4 space-y-4">
+            <Card>
+              <CardHeader
+                title={t("dashboard.smart")}
+                description={t("dashboard.smartDesc")}
+                icon={<Sparkles size={14} />}
+              />
+              <div className="p-4">
+                <Button
+                  variant="primary"
+                  className="w-full"
+                  onClick={() => onNavigate("dashboard")}
+                  icon={<ChevronRight size={14} />}
+                >
+                  {t("dashboard.smartStart")}
+                </Button>
+                <div className="mt-3 space-y-2 text-[10.5px] leading-[1.5] text-[var(--muted)]">
+                  <div className="flex items-start gap-2">
+                    <Check size={12} className="mt-0.5 flex-none text-[var(--success)]" />
+                    {t("opt.cleanInfo")}
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <Check size={12} className="mt-0.5 flex-none text-[var(--success)]" />
+                    {t("confirm.backupHint")}
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            <Card>
+              <CardHeader
+                title={t("opt.tab.clean")}
+                icon={<Gauge size={14} />}
+              />
+              <div className="p-4">
+                <div className="mb-2 flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--muted)]">
+                    {t("opt.selected", { count: selected.length })}
+                  </span>
+                  <span className="numeric text-[var(--text)]">
+                    {Math.round(
+                      (selected.length / Math.max(1, options.length)) * 100,
+                    )}
+                    %
+                  </span>
+                </div>
+                <Progress
+                  value={(selected.length / Math.max(1, options.length)) * 100}
+                />
+                <p className="mt-3 text-[10px] leading-[1.55] text-[var(--muted)]">
+                  {t("opt.cleanInfo")}
+                </p>
+                <InlineNotice
+                  tone="warning"
+                  icon={<AlertTriangle size={13} />}
+                  title={t("risk.attention")}
+                >
+                  {t("clean.recycle_bin.desc")}
+                </InlineNotice>
+              </div>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {tab === "gaming" && (
+        <div className="grid grid-cols-12 gap-4">
+          <Card className="col-span-6">
+            <CardHeader
+              title={t("opt.gameMode")}
+              description={t("opt.gameModeDesc")}
+              icon={<Gamepad2 size={14} />}
+            />
+            <div className="p-4">
+              <div className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-elevated)] p-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-[12px] font-semibold">
+                      {t("opt.gameMode")}
+                    </div>
+                    <div className="mt-0.5 text-[10.5px] text-[var(--muted)]">
+                      {t("opt.gameModeDesc")}
+                    </div>
+                  </div>
+                  <Badge tone={gameMode ? "success" : "neutral"}>
+                    {gameMode ? t("opt.gameModeOn") : t("opt.gameModeOff")}
+                  </Badge>
+                </div>
+                <div className="mt-4 grid grid-cols-3 gap-2">
+                  {["game_dvr", "power", "network"].map((item) => (
+                    <div
+                      key={item}
+                      className="rounded-[7px] border border-[var(--border)] bg-[var(--panel)] px-2 py-2 text-center text-[9.5px] font-medium text-[var(--muted)]"
+                    >
+                      {item === "game_dvr"
+                        ? "Game DVR"
+                        : item === "power"
+                          ? "Power"
+                          : "TCP"}
+                      <div className="mt-1 text-[8.5px] text-[var(--faint)]">
+                        {t("common.optional")}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <Button
+                  variant="primary"
+                  className="mt-4 w-full"
+                  icon={<Zap size={14} />}
+                  loading={gameBusy}
+                  onClick={() => void toggleGameMode()}
+                >
+                  {gameMode ? t("opt.disable") : t("opt.enable")}
+                </Button>
+              </div>
+              <InlineNotice
+                tone="info"
+                icon={<ShieldAlert size={13} />}
+              >
+                {t("gaming.impact")}
+              </InlineNotice>
+            </div>
+          </Card>
+
+          <Card className="col-span-6">
+            <CardHeader
+              title={t("opt.visualEffects")}
+              description={t("opt.visualEffectsDesc")}
+              icon={<MonitorCog size={14} />}
+              action={
+                visualEffects ? (
+                  <Badge tone="accent">{visualEffects}</Badge>
+                ) : undefined
+              }
+            />
+            <div className="space-y-2 p-4">
+              {visualOptions.map(({ mode, label, sublabel }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => void applyVisual(mode)}
+                  className="flex w-full items-center justify-between rounded-[9px] border border-[var(--border)] bg-[var(--bg-elevated)] p-3 text-left transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)]"
+                >
+                  <div>
+                    <div className="text-[11.5px] font-semibold text-[var(--text)]">
+                      {label}
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-[var(--muted)]">
+                      {sublabel} · {t(`visual.${mode}`)}
+                    </div>
+                  </div>
+                  <ChevronRight size={14} className="text-[var(--faint)]" />
+                </button>
+              ))}
+              <InlineNotice tone="info" icon={<ShieldAlert size={13} />}>
+                {t("confirm.backupHint")}
+              </InlineNotice>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {tab === "network" && (
+        <div className="grid grid-cols-12 gap-4">
+          <div className="col-span-8 space-y-3">
+            <Card>
+              <CardHeader
+                title={t("opt.networkTitle")}
+                description={t("opt.networkDesc")}
+                icon={<Network size={14} />}
+              />
+              <div className="grid gap-2 p-4">
+                <NetworkAction
+                  icon={<Wifi size={16} />}
+                  title={t("opt.optimizeNetwork")}
+                  description={t("opt.optimizeNetworkDesc")}
+                  risk="attention"
+                  loading={networkBusy === "optimize"}
+                  onClick={() => void networkAction("optimize")}
+                />
+                <NetworkAction
+                  icon={<Network size={16} />}
+                  title={t("opt.resetWinsock")}
+                  description={t("opt.resetWinsockDesc")}
+                  risk="attention"
+                  loading={networkBusy === "winsock"}
+                  onClick={() => void networkAction("winsock")}
+                />
+                <NetworkAction
+                  icon={<Globe2 size={16} />}
+                  title={t("opt.resetDns")}
+                  description={t("opt.resetDnsDesc")}
+                  risk="safe"
+                  loading={networkBusy === "dns"}
+                  onClick={() => void networkAction("dns")}
+                />
+                <NetworkAction
+                  icon={<RefreshCcw size={16} />}
+                  title={t("opt.resetTcpip")}
+                  description={t("opt.resetTcpipDesc")}
+                  risk="critical"
+                  loading={networkBusy === "tcpip"}
+                  onClick={() => void networkAction("tcpip")}
+                />
+              </div>
+            </Card>
+          </div>
+          <div className="col-span-4 space-y-4">
+            <Card>
+              <CardHeader
+                title={t("opt.tab.network")}
+                icon={<Network size={14} />}
+              />
+              <div className="p-4">
+                <InlineNotice
+                  tone="warning"
+                  icon={<AlertTriangle size={13} />}
+                  title={t("risk.critical")}
+                >
+                  {t("network.resetImpact")}
+                </InlineNotice>
+                <div className="mt-3 text-[10.5px] leading-[1.55] text-[var(--muted)]">
+                  {t("opt.restartRequired")}
+                </div>
+              </div>
+            </Card>
+            <Card className="p-4">
+              <div className="section-label mb-2">{t("common.admin")}</div>
+              <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+                {isAdmin ? (
+                  <Check size={13} className="text-[var(--success)]" />
+                ) : (
+                  <ShieldAlert size={13} className="text-[var(--warning)]" />
+                )}
+                {isAdmin ? t("common.enabled") : t("common.adminRequiredText")}
+              </div>
+            </Card>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ResultStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-[7px] border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-2">
+      <div className="text-[9.5px] text-[var(--faint)]">{label}</div>
+      <div className="numeric mt-0.5 text-[12px] font-semibold text-[var(--text)]">
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function NetworkAction({
+  icon,
+  title,
+  description,
+  risk,
+  loading,
+  onClick,
+}: {
+  icon: ReactNode;
+  title: string;
+  description: string;
+  risk: "safe" | "attention" | "critical";
+  loading: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-[9px] border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+      <div className="flex min-w-0 items-start gap-2.5">
+        <div className="mt-0.5 grid h-7 w-7 flex-none place-items-center rounded-[7px] border border-[var(--border)] bg-[var(--panel)] text-[var(--accent)]">
+          {icon}
+        </div>
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11.5px] font-semibold text-[var(--text)]">
+              {title}
+            </span>
+            <RiskBadge level={risk} />
+          </div>
+          <div className="mt-0.5 text-[10px] leading-[1.5] text-[var(--muted)]">
+            {description}
+          </div>
+        </div>
+      </div>
+      <Button
+        size="sm"
+        variant="secondary"
+        loading={loading}
+        onClick={onClick}
+        icon={<ChevronRight size={12} />}
+      >
+        {t("common.apply")}
+      </Button>
+    </div>
+  );
+}

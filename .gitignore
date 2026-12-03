@@ -1,0 +1,20 @@
+# Bagimliliklar
+node_modules/
+
+# Derleme ciktlari
+src-tauri/target/
+dist/
+release/
+
+# Tauri uretilen semalar
+src-tauri/gen/
+
+# TypeScript uretilenleri
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+
+# Yerel / OS
+*.lnk
+.DS_Store
+Thumbs.db
