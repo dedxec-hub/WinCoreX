@@ -24,17 +24,17 @@ WinCore X brings essential Windows administration, performance monitoring, secur
 |:---|:---|:---|
 | CPU & RAM Monitoring | DNS Configuration | Windows Defender |
 | Disk Monitoring | Network Optimization | Firewall Management |
-| Hardware Information | Application Updates | Security Scanning |
-| System Diagnostics | Startup Management | Firewall Rules |
+| Hardware Information | Winget App Updates | Security Scanning |
+| System Health Overview | Startup Management | Firewall Rules |
 
 <img width="700" alt="WinCore X System Management Interface" src="https://github.com/user-attachments/assets/21e17011-0afe-4912-8ce4-881cab5a67f4" />
 
 | OPTIMIZATION | MAINTENANCE | ADVANCED TOOLS |
 |:---|:---|:---|
 | System Cleanup | SFC & DISM | Windows Services |
-| Memory Management | Windows Update | Activation Status |
-| Gaming Optimization | Backup & Recovery | Hardware Details |
-| Smart Recommendations | Change History | System Configuration |
+| Memory Management | Windows Update Status | Activation Status |
+| Gaming Optimization | Change Backup & Rollback | Hardware Details |
+| Smart Recommendations | Change History | Startup & Visual Settings |
 
 ---
 
@@ -53,20 +53,19 @@ Designed with a minimalist interface focused on clarity, usability and consisten
 
 ### ◈ DISTRIBUTION
 
-**INSTALLER EDITION** · Standard Windows installation
+**INSTALLER EDITION** · Standard Windows installation with WebView2 bootstrapper
 
-**PORTABLE EDITION** · Standalone application package
+**PORTABLE EDITION** · Standalone application package; requires WebView2 Runtime
 
-Both editions are designed to provide equivalent functionality.
+Both editions use the same application binary and provide the same feature set.
 
-### ◈ UPDATE INFRASTRUCTURE
+### ◈ UPDATE CHECK
 
-- GitHub Releases Integration
-- Automatic Update Checks
-- Version Management
-- Integrity Verification
-- User Configuration Preservation
-- Update Recovery Support
+- Configurable HTTPS update endpoint (GitHub Releases API-compatible fields)
+- Manual update check from Settings
+- Version comparison (current vs. latest)
+- Release notes and release page link
+- Preferences, history and rollback data persist across restarts
 
 ### ◈ TECHNOLOGY STACK
 
@@ -93,4 +92,3 @@ Both editions are designed to provide equivalent functionality.
 ### POWERED BY DEDXEC
 
 </div>
-
