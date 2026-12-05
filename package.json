@@ -10,10 +10,13 @@
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
-    "package:portable": "powershell -ExecutionPolicy Bypass -File scripts/package-portable.ps1"
+    "package:portable": "powershell -ExecutionPolicy Bypass -File scripts/package-portable.ps1",
+    "verify:manifest": "node scripts/verify-updater-manifest.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "lucide-react": "^0.542.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

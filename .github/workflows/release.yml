@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (for example v1.0.1). It must match the app version."
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build signed Windows release
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Verify tag matches application version
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          if ($env:RELEASE_TAG -ne "v$version") {
+            throw "Release tag '$env:RELEASE_TAG' does not match application version 'v$version'."
+          }
+          Write-Host "Releasing WinCore X $version as $env:RELEASE_TAG"
+
+      - name: Build and publish signed updater release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: "WinCore X ${{ env.RELEASE_TAG }}"
+          releaseBody: |
+            WinCore X ${{ env.RELEASE_TAG }} is available.
+
+            The installed build uses the signed Tauri updater. Download the
+            portable ZIP below if you use the portable edition.
+          releaseDraft: false
+          prerelease: false
+          args: "--bundles nsis"
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          uploadUpdaterSignatures: true
+
+      - name: Build portable ZIP
+        run: npm run package:portable
+
+      - name: Upload portable ZIP
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          $asset = "release/WinCoreX-$version-portable.zip"
+          if (-not (Test-Path -LiteralPath $asset)) {
+            throw "Portable archive not found: $asset"
+          }
+          gh release upload $env:RELEASE_TAG $asset --clobber
+
+      - name: Verify published updater manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Path verify -Force | Out-Null
+          gh release download $env:RELEASE_TAG --pattern latest.json --dir verify
+          node scripts/verify-updater-manifest.mjs verify/latest.json $version
+
+      - name: Release summary
+        shell: pwsh
+        run: |
+          Write-Host "Release $env:RELEASE_TAG published with signed NSIS updater artifacts and portable ZIP."
+          Write-Host "Updater endpoint: https://github.com/dedxec-hub/WinCoreX/releases/latest/download/latest.json"

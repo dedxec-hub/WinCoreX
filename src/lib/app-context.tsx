@@ -20,6 +20,8 @@ export interface MetricPoint {
 
 interface AppContextValue {
   preferences: AppPreferences;
+  profile: AppPreferences["profile"];
+  preferencesReady: boolean;
   updatePreferences: (patch: Partial<AppPreferences>) => Promise<void>;
   resetPreferences: () => Promise<void>;
   snapshot: SystemSnapshot | null;
@@ -34,11 +36,16 @@ interface AppContextValue {
 export const defaultPreferences: AppPreferences = {
   theme: "dark",
   language: "tr",
+  profile: "",
   autostart: false,
   minimize_to_tray: false,
   close_to_tray: false,
   always_on_top: false,
   update_endpoint: "",
+  auto_update_check: true,
+  last_update_check: "",
+  last_update_result: "",
+  last_update_version: "",
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -47,6 +54,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const { setLanguage } = useI18n();
   const [preferences, setPreferences] =
     useState<AppPreferences>(defaultPreferences);
+  const [preferencesReady, setPreferencesReady] = useState(false);
   const [snapshot, setSnapshot] = useState<SystemSnapshot | null>(null);
   const [metrics, setMetrics] = useState<MetricPoint[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,6 +107,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       applyLanguage(next.language);
     } catch {
       // The UI remains usable with safe defaults if the backend is starting.
+    } finally {
+      setPreferencesReady(true);
     }
   }, [applyLanguage, applyTheme]);
 
@@ -139,17 +149,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const resetPreferences = useCallback(async () => {
-    const next = { ...defaultPreferences };
+    // Keep the chosen profile: resetting appearance/window preferences must not
+    // force the user through onboarding again or change module visibility.
+    const next: AppPreferences = {
+      ...defaultPreferences,
+      profile: preferences.profile,
+    };
     setPreferences(next);
     applyTheme(next.theme);
     applyLanguage(next.language);
     const saved = await api.savePreferences(next);
     setPreferences(saved);
-  }, [applyLanguage, applyTheme]);
+  }, [applyLanguage, applyTheme, preferences.profile]);
 
   const value = useMemo<AppContextValue>(
     () => ({
       preferences,
+      profile: preferences.profile,
+      preferencesReady,
       updatePreferences,
       resetPreferences,
       snapshot,
@@ -162,6 +179,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }),
     [
       preferences,
+      preferencesReady,
       updatePreferences,
       resetPreferences,
       snapshot,

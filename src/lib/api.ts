@@ -15,7 +15,7 @@ import type {
   SystemInfo,
   SystemSnapshot,
   ToolResult,
-  UpdateCheck,
+  UpdaterConfig,
   VisualEffectMode,
   WindowsService,
   WingetUpdates,
@@ -142,8 +142,7 @@ export const api = {
     invoke<ToolResult>("set_service_startup", { name, startupType }),
 
   relaunchAsAdmin: () => invoke<void>("relaunch_as_admin"),
-  checkUpdate: (endpoint: string) =>
-    invoke<UpdateCheck>("check_for_updates", { endpoint }),
+  updaterConfig: () => invoke<UpdaterConfig>("get_updater_config"),
   openExternalUrl: (url: string) => invoke<void>("open_external_url", { url }),
 
   windowMinimize: () => invoke<void>("window_minimize"),

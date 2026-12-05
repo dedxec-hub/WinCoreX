@@ -99,6 +99,8 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let storage =
                 Storage::new(app.handle()).map_err(|error| std::io::Error::other(error.message))?;
@@ -181,7 +183,7 @@ pub fn run() {
             control_service,
             set_service_startup,
             relaunch_as_admin,
-            check_for_updates,
+            get_updater_config,
             open_external_url,
             window_minimize,
             window_toggle_maximize,
@@ -735,8 +737,8 @@ fn relaunch_as_admin(app: tauri::AppHandle) -> ApiResult<()> {
 }
 
 #[tauri::command(async)]
-fn check_for_updates(endpoint: String) -> ApiResult<updates::UpdateCheck> {
-    updates::check(&endpoint)
+fn get_updater_config(app: tauri::AppHandle) -> updates::UpdaterConfig {
+    updates::config(&app)
 }
 
 #[tauri::command(async)]

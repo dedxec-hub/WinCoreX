@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import {
   Check,
   ChevronRight,
   Download,
+  Gamepad2,
   Globe2,
   HardDrive,
   Info,
@@ -17,18 +18,24 @@ import {
   ScanLine,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
+  TriangleAlert,
   Info as InfoIcon,
   Cpu,
   MemoryStick,
   CircuitBoard,
   Database,
   Disc3,
+  UserRound,
 } from "lucide-react";
 import { api, normalizeError } from "../lib/api";
 import { useApp } from "../lib/app-context";
 import { useI18n } from "../lib/i18n";
-import type { SystemInfo, UpdateCheck } from "../lib/types";
+import { PROFILE_IDS, hiddenPages } from "../lib/profiles";
+import type { ProfileId, SystemInfo } from "../lib/types";
+import { formatBytes, type UpdaterError } from "../lib/updater";
+import { useUpdater } from "../lib/updater-context";
 import { cn } from "../lib/utils";
 import { useConfirm } from "../components/ConfirmProvider";
 import { useToast } from "../components/ToastProvider";
@@ -43,6 +50,12 @@ import {
   Toggle,
 } from "../components/ui";
 
+const profileIcons = {
+  personal: UserRound,
+  game: Gamepad2,
+  advanced: SlidersHorizontal,
+} as const;
+
 export function SettingsPage() {
   const { t, language } = useI18n();
   const {
@@ -54,15 +67,60 @@ export function SettingsPage() {
   } = useApp();
   const { confirm } = useConfirm();
   const toast = useToast();
+  const {
+    config: updaterConfig,
+    phase: updatePhase,
+    updateInfo,
+    portableRelease,
+    progress,
+    error: updateError,
+    currentVersion,
+    isPortable,
+    busy: updaterBusy,
+    checkUpdate,
+    installUpdate,
+    openReleasePage,
+    openPortableDownload,
+  } = useUpdater();
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [endpoint, setEndpoint] = useState(preferences.update_endpoint);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [update, setUpdate] = useState<UpdateCheck | null>(null);
 
-  useEffect(() => {
-    setEndpoint(preferences.update_endpoint);
-  }, [preferences.update_endpoint]);
+  const profile = preferences.profile;
+
+  const formatReleaseDate = (value: string) => {
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return value;
+    return parsed.toLocaleString(language === "tr" ? "tr-TR" : "en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  };
+
+  const formatCheckTime = (value: string) => {
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return value;
+    return parsed.toLocaleString(language === "tr" ? "tr-TR" : "en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  const updateErrorTitle = (kind: UpdaterError["kind"]) => {
+    switch (kind) {
+      case "network":
+        return t("settings.updateError.network");
+      case "signature":
+        return t("settings.updateError.signature");
+      case "config":
+        return t("settings.updateError.config");
+      default:
+        return t("settings.updateError.generic");
+    }
+  };
 
   const savePreference = async (
     patch: Parameters<typeof updatePreferences>[0],
@@ -71,6 +129,21 @@ export function SettingsPage() {
     try {
       await updatePreferences(patch);
       if (successMessage) toast.success(successMessage);
+    } catch (error) {
+      toast.error(t("error.prefix"), normalizeError(error).message);
+    }
+  };
+
+  const changeProfile = async (nextProfile: ProfileId) => {
+    if (profile === nextProfile) return;
+    try {
+      await updatePreferences({ profile: nextProfile });
+      toast.success(
+        t("profile.changed"),
+        t("profile.changedDesc", {
+          profile: t(`profile.${nextProfile}.name`),
+        }),
+      );
     } catch (error) {
       toast.error(t("error.prefix"), normalizeError(error).message);
     }
@@ -106,53 +179,6 @@ export function SettingsPage() {
     }
   };
 
-  const saveEndpoint = async () => {
-    const value = endpoint.trim();
-    if (value && !/^https:\/\/[^\s]+$/i.test(value)) {
-      toast.warning(t("settings.invalidEndpoint"));
-      return;
-    }
-    await savePreference({ update_endpoint: value }, t("common.saved"));
-    setUpdate(null);
-  };
-
-  const checkUpdate = async () => {
-    if (!preferences.update_endpoint) {
-      toast.warning(t("settings.updateUnconfigured"));
-      return;
-    }
-    setCheckingUpdate(true);
-    setUpdate(null);
-    try {
-      const result = await api.checkUpdate(preferences.update_endpoint);
-      setUpdate(result);
-      if (!result.configured || result.error) {
-        toast.warning(t("settings.updateCheckFailed"), result.error ?? undefined);
-      } else if (result.available) {
-        toast.info(
-          t("settings.updateAvailable", {
-            version: result.latest_version ?? "",
-          }),
-        );
-      } else {
-        toast.success(t("settings.upToDate"));
-      }
-    } catch (error) {
-      toast.error(t("error.prefix"), normalizeError(error).message);
-    } finally {
-      setCheckingUpdate(false);
-    }
-  };
-
-  const openUpdate = async () => {
-    if (!update?.download_url) return;
-    try {
-      await api.openExternalUrl(update.download_url);
-    } catch (error) {
-      toast.error(t("error.prefix"), normalizeError(error).message);
-    }
-  };
-
   const reset = async () => {
     const result = await confirm({
       title: t("settings.resetPreferences"),
@@ -178,19 +204,92 @@ export function SettingsPage() {
         title={t("settings.title")}
         description={t("settings.subtitle")}
         action={
-          <Badge tone={isAdmin ? "success" : "warning"}>
-            {isAdmin ? (
-              <ShieldCheck size={11} />
-            ) : (
-              <ShieldAlert size={11} />
+          <div className="flex items-center gap-2">
+            {profile && (
+              <Badge tone="accent">{t(`profile.${profile}.name`)}</Badge>
             )}
-            {isAdmin ? t("common.admin") : t("common.standardUser")}
-          </Badge>
+            <Badge tone={isAdmin ? "success" : "warning"}>
+              {isAdmin ? (
+                <ShieldCheck size={11} />
+              ) : (
+                <ShieldAlert size={11} />
+              )}
+              {isAdmin ? t("common.admin") : t("common.standardUser")}
+            </Badge>
+          </div>
         }
       />
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-7 space-y-4">
+          <Card>
+            <CardHeader
+              title={t("settings.profile")}
+              description={t("settings.profileDesc")}
+              icon={<UserRound size={14} />}
+            />
+            <div className="p-4">
+              <div className="grid grid-cols-3 gap-2">
+                {PROFILE_IDS.map((id) => {
+                  const Icon = profileIcons[id];
+                  const active = profile === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => void changeProfile(id)}
+                      aria-pressed={active}
+                      className={cn(
+                        "cursor-pointer rounded-[9px] border p-3 text-left transition-all",
+                        active
+                          ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
+                          : "border-[var(--border)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]",
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={cn(
+                            "grid h-7 w-7 place-items-center rounded-[7px]",
+                            active
+                              ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                              : "bg-[var(--panel-2)] text-[var(--muted)]",
+                          )}
+                        >
+                          <Icon size={14} />
+                        </span>
+                        {active && (
+                          <Check size={13} className="text-[var(--accent)]" />
+                        )}
+                      </div>
+                      <div className="mt-2 text-[11.5px] font-semibold text-[var(--text)]">
+                        {t(`profile.${id}.name`)}
+                      </div>
+                      <div className="mt-0.5 text-[9.5px] leading-[1.45] text-[var(--muted)]">
+                        {t(`profile.${id}.desc`)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {profile && profile !== "advanced" && (
+                <div className="mt-3 rounded-[8px] border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2">
+                  <div className="text-[8.5px] font-semibold uppercase tracking-[0.09em] text-[var(--faint)]">
+                    {t("profile.hiddenModules")}
+                  </div>
+                  <div className="mt-1 text-[10px] leading-[1.5] text-[var(--muted)]">
+                    {hiddenPages(profile)
+                      .map((page) => t(`nav.${page}`))
+                      .join(" · ")}
+                  </div>
+                  <div className="mt-1 text-[9px] leading-[1.5] text-[var(--faint)]">
+                    {t("profile.hiddenModulesHint")}
+                  </div>
+                </div>
+              )}
+            </div>
+          </Card>
+
           <Card>
             <CardHeader
               title={t("settings.appearance")}
@@ -510,7 +609,7 @@ export function SettingsPage() {
                 <div>
                   <div className="text-[12px] font-semibold">
                     {t("settings.version", {
-                      version: snapshot?.app_version ?? "1.0.0",
+                      version: currentVersion || snapshot?.app_version || "—",
                     })}
                   </div>
                   <div className="text-[9.5px] text-[var(--faint)]">
@@ -522,20 +621,109 @@ export function SettingsPage() {
                 <Badge tone="accent">WinCore X</Badge>
               </div>
 
+              <div className="flex items-center justify-between rounded-[9px] border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2.5">
+                <div className="min-w-0 pr-3">
+                  <div className="text-[11px] font-semibold text-[var(--text)]">
+                    {t("settings.autoUpdateCheck")}
+                  </div>
+                  <div className="mt-0.5 text-[9.5px] leading-[1.45] text-[var(--muted)]">
+                    {isPortable
+                      ? t("settings.portableUpdateDisabled")
+                      : t("settings.autoUpdateCheckDesc")}
+                  </div>
+                </div>
+                <Toggle
+                  label={t("settings.autoUpdateCheck")}
+                  checked={isPortable ? false : preferences.auto_update_check}
+                  disabled={isPortable}
+                  onChange={(value) =>
+                    void savePreference({ auto_update_check: value })
+                  }
+                />
+              </div>
+
+              <div className="flex items-center justify-between text-[9.5px]">
+                <span className="text-[var(--faint)]">
+                  {t("settings.lastCheck")}
+                </span>
+                <span className="font-medium text-[var(--muted)]">
+                  {preferences.last_update_check
+                    ? formatCheckTime(preferences.last_update_check)
+                    : t("settings.lastCheckNever")}
+                </span>
+              </div>
+              {preferences.last_update_result && (
+                <div className="flex items-center justify-between gap-2 text-[9.5px]">
+                  <span className="text-[var(--faint)]">
+                    {t("settings.lastCheckResult")}
+                  </span>
+                  <span
+                    className={cn(
+                      "font-medium",
+                      preferences.last_update_result === "error"
+                        ? "text-[var(--danger)]"
+                        : preferences.last_update_result === "available"
+                          ? "text-[var(--accent)]"
+                          : "text-[var(--success)]",
+                    )}
+                  >
+                    {t(
+                      `settings.lastCheckResult.${preferences.last_update_result}`,
+                    )}
+                    {preferences.last_update_version
+                      ? ` · ${preferences.last_update_version}`
+                      : ""}
+                  </span>
+                </div>
+              )}
+
+              {isPortable && (
+                <InlineNotice tone="info" icon={<Info size={13} />}>
+                  <div className="space-y-1">
+                    <div className="font-semibold">
+                      {t("settings.portableUpdateDisabled")}
+                    </div>
+                    <div>{t("settings.portableUpdateNotice")}</div>
+                    {portableRelease && (
+                      <div className="font-medium text-[var(--text-soft)]">
+                        {t("settings.portableLatest", {
+                          version: portableRelease.version,
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </InlineNotice>
+              )}
+
               <div>
                 <label className="field-label">
                   {t("settings.updateEndpoint")}
                 </label>
                 <div className="flex gap-2">
                   <input
-                    className="input text-[11px]"
-                    value={endpoint}
-                    placeholder="https://example.com/wincorex/latest.json"
-                    onChange={(event) => setEndpoint(event.target.value)}
+                    className="input cursor-default text-[11px]"
+                    value={updaterConfig?.endpoints.join(", ") ?? ""}
+                    placeholder={t("settings.updateUnconfigured")}
+                    readOnly
+                    aria-readonly="true"
                   />
-                  <Button size="sm" variant="secondary" onClick={() => void saveEndpoint()}>
-                    {t("common.save")}
-                  </Button>
+                  <Badge
+                    tone={
+                      updaterConfig === null
+                        ? "neutral"
+                        : updaterConfig.configured && updaterConfig.secure
+                          ? "success"
+                          : "warning"
+                    }
+                  >
+                    {updaterConfig === null
+                      ? t("common.loading")
+                      : updaterConfig.configured
+                        ? updaterConfig.secure
+                          ? t("settings.updaterHttps")
+                          : t("settings.updaterInsecure")
+                        : t("settings.updaterNotConfigured")}
+                  </Badge>
                 </div>
                 <div className="mt-1.5 text-[9.5px] leading-[1.5] text-[var(--faint)]">
                   {t("settings.updateEndpointDesc")}
@@ -546,51 +734,184 @@ export function SettingsPage() {
                 variant="secondary"
                 className="w-full"
                 icon={<RefreshCcw size={13} />}
-                loading={checkingUpdate}
+                loading={updatePhase === "checking"}
+                disabled={updaterBusy || updaterConfig === null}
                 onClick={() => void checkUpdate()}
               >
-                {t("settings.checkUpdate")}
+                {isPortable
+                  ? t("settings.portableCheck")
+                  : t("settings.checkUpdate")}
               </Button>
 
-              {update && (
-                <div className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
-                  {update.available ? (
-                    <>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-[var(--text)]">
-                          {t("settings.updateAvailable", {
-                            version: update.latest_version ?? "",
-                          })}
-                        </span>
-                        <Badge tone="accent">{update.latest_version}</Badge>
+              <button
+                type="button"
+                onClick={() => void openReleasePage()}
+                className="w-full text-center text-[9.5px] font-medium text-[var(--accent)] transition-colors hover:text-[var(--text)]"
+              >
+                {t("settings.releasePage")}
+              </button>
+
+              {updatePhase === "upToDate" && (
+                <div className="flex items-center gap-2 text-[10.5px] text-[var(--success)]">
+                  <Check size={12} />
+                  {t("settings.upToDate")}
+                </div>
+              )}
+
+              {updateInfo &&
+                (updatePhase === "available" ||
+                  updatePhase === "downloading" ||
+                  updatePhase === "installing" ||
+                  updatePhase === "restarting") && (
+                  <div className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-[var(--text)]">
+                        {t("settings.updateAvailable", {
+                          version: updateInfo.version,
+                        })}
+                      </span>
+                      <Badge tone="accent">{updateInfo.version}</Badge>
+                    </div>
+
+                    <div className="mt-2 grid grid-cols-2 gap-2 text-[9.5px]">
+                      <div>
+                        <div className="text-[var(--faint)]">
+                          {t("settings.currentVersion")}
+                        </div>
+                        <div className="font-semibold text-[var(--text)]">
+                          {updateInfo.currentVersion}
+                        </div>
                       </div>
-                      {update.notes && (
-                        <div className="mt-1.5 line-clamp-3 text-[10px] leading-[1.5] text-[var(--muted)]">
-                          {update.notes}
+                      <div>
+                        <div className="text-[var(--faint)]">
+                          {t("settings.newVersion")}
+                        </div>
+                        <div className="font-semibold text-[var(--text)]">
+                          {updateInfo.version}
+                        </div>
+                      </div>
+                      {updateInfo.date && (
+                        <div className="col-span-2">
+                          <div className="text-[var(--faint)]">
+                            {t("settings.releaseDate")}
+                          </div>
+                          <div className="font-semibold text-[var(--text)]">
+                            {formatReleaseDate(updateInfo.date)}
+                          </div>
                         </div>
                       )}
-                      {update.download_url && (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          className="mt-2 w-full"
-                          icon={<Download size={12} />}
-                          onClick={() => void openUpdate()}
-                        >
-                          {t("settings.downloadUpdate")}
-                        </Button>
-                      )}
-                    </>
-                  ) : (
-                    <div className="flex items-center gap-2 text-[10.5px] text-[var(--success)]">
-                      <Check size={12} />
-                      {update.error
-                        ? update.error
-                        : update.configured
-                          ? t("settings.upToDate")
-                          : t("settings.updateUnconfigured")}
                     </div>
-                  )}
+
+                    <div className="mt-2">
+                      <div className="text-[9.5px] text-[var(--faint)]">
+                        {t("settings.releaseNotes")}
+                      </div>
+                      <div className="mt-0.5 max-h-28 overflow-y-auto whitespace-pre-wrap text-[10px] leading-[1.5] text-[var(--muted)]">
+                        {updateInfo.body?.trim() ||
+                          t("settings.noReleaseNotes")}
+                      </div>
+                    </div>
+
+                    {updatePhase === "available" && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        className="mt-3 w-full"
+                        icon={<Download size={12} />}
+                        onClick={() =>
+                          isPortable
+                            ? void openPortableDownload()
+                            : void installUpdate()
+                        }
+                      >
+                        {isPortable
+                          ? t("settings.portableDownload")
+                          : t("settings.installUpdate")}
+                      </Button>
+                    )}
+
+                    {(updatePhase === "downloading" ||
+                      updatePhase === "installing" ||
+                      updatePhase === "restarting") && (
+                      <div className="mt-3 space-y-2">
+                        <div className="flex items-center justify-between text-[9.5px] text-[var(--muted)]">
+                          <span>
+                            {updatePhase === "downloading"
+                              ? t("settings.downloading")
+                              : updatePhase === "installing"
+                                ? t("settings.installing")
+                                : t("settings.restarting")}
+                          </span>
+                          {progress.percent !== null && (
+                            <span className="font-semibold text-[var(--text)]">
+                              {progress.percent}%
+                            </span>
+                          )}
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-[var(--border)]">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-200"
+                            style={{
+                              width: `${
+                                progress.percent ??
+                                (updatePhase === "downloading" ? 5 : 100)
+                              }%`,
+                            }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[9px] text-[var(--faint)]">
+                          <span>
+                            {formatBytes(progress.downloaded)}
+                            {progress.total
+                              ? ` / ${formatBytes(progress.total)}`
+                              : ""}
+                          </span>
+                          {updatePhase === "downloading" && (
+                            <span>{t("settings.downloadNotCancelable")}</span>
+                          )}
+                        </div>
+                        {updatePhase === "installing" && (
+                          <div className="text-[9.5px] text-[var(--muted)]">
+                            {t("settings.awaitingInstall")}
+                          </div>
+                        )}
+                        {updatePhase === "restarting" && (
+                          <div className="text-[9.5px] text-[var(--success)]">
+                            {t("settings.restartPending")}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+              {updatePhase === "error" && updateError && (
+                <div className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+                  <div className="flex items-start gap-2 text-[10.5px] text-[var(--danger)]">
+                    <TriangleAlert size={12} className="mt-0.5 flex-none" />
+                    <div className="min-w-0">
+                      <div className="font-semibold">
+                        {updateErrorTitle(updateError.kind)}
+                      </div>
+                      <div className="mt-0.5 leading-[1.5] text-[var(--muted)]">
+                        {updateError.message}
+                      </div>
+                      {updateError.kind === "signature" && (
+                        <div className="mt-1 leading-[1.5] text-[var(--muted)]">
+                          {t("settings.updateError.signatureBlocked")}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="mt-2 w-full"
+                    icon={<RefreshCcw size={12} />}
+                    onClick={() => void checkUpdate()}
+                  >
+                    {t("settings.retry")}
+                  </Button>
                 </div>
               )}
             </div>

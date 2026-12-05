@@ -174,24 +174,28 @@ export interface SystemInfo {
 export type VisualEffectMode = "default" | "performance" | "quality";
 export type DnsProvider = "google" | "cloudflare" | "quad9" | "adguard" | "comodo" | "dhcp";
 
+export type ProfileId = "personal" | "game" | "advanced";
+
 export interface AppPreferences {
   theme: "dark" | "light";
   language: "tr" | "en";
+  profile: ProfileId | "";
   autostart: boolean;
   minimize_to_tray: boolean;
   close_to_tray: boolean;
   always_on_top: boolean;
   update_endpoint: string;
+  auto_update_check: boolean;
+  last_update_check: string;
+  last_update_result: "up_to_date" | "available" | "error" | "";
+  last_update_version: string;
 }
 
-export interface UpdateCheck {
+export interface UpdaterConfig {
   configured: boolean;
-  available: boolean;
+  secure: boolean;
   current_version: string;
-  latest_version: string | null;
-  notes: string | null;
-  download_url: string | null;
-  error: string | null;
+  endpoints: string[];
 }
 
 export interface CleanupOption {

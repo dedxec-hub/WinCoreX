@@ -18,7 +18,7 @@ export function TitleBar({
   onOpenSettings,
   onMaximizeChange,
 }: {
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
   onMaximizeChange?: (value: boolean) => void;
 }) {
   const { t } = useI18n();
@@ -85,15 +85,17 @@ export function TitleBar({
 
         <div className="no-drag flex h-full items-stretch">
           <div className="flex items-center pr-1.5">
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="mr-1 grid h-7 w-7 place-items-center rounded-[6px] text-[var(--muted)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--text)]"
-              aria-label={t("nav.settings")}
-              title={t("nav.settings")}
-            >
-              <Settings size={14} />
-            </button>
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="mr-1 grid h-7 w-7 place-items-center rounded-[6px] text-[var(--muted)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--text)]"
+                aria-label={t("nav.settings")}
+                title={t("nav.settings")}
+              >
+                <Settings size={14} />
+              </button>
+            )}
             <div className="flex items-center gap-1.5 px-2 text-[10px] font-medium text-[var(--muted)]">
               {isAdmin ? (
                 <ShieldCheck size={12} className="text-[var(--success)]" />

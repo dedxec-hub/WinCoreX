@@ -14,11 +14,28 @@ use winreg::RegKey;
 pub struct AppPreferences {
     pub theme: String,
     pub language: String,
+    /// Interface profile: `personal`, `game`, `advanced` or empty until the
+    /// first-launch selection is completed. It never changes Windows settings.
+    pub profile: String,
     pub autostart: bool,
     pub minimize_to_tray: bool,
     pub close_to_tray: bool,
     pub always_on_top: bool,
     pub update_endpoint: String,
+    /// Check for application updates in the background after launch. Manual
+    /// checks remain available from Settings even when this is disabled.
+    #[serde(default = "default_true")]
+    pub auto_update_check: bool,
+    /// ISO-8601 timestamp of the last update check, or empty if never checked.
+    pub last_update_check: String,
+    /// Last check outcome: `up_to_date`, `available`, `error` or empty.
+    pub last_update_result: String,
+    /// Version reported by the last successful check, or empty.
+    pub last_update_version: String,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AppPreferences {
@@ -26,13 +43,22 @@ impl Default for AppPreferences {
         Self {
             theme: "dark".to_string(),
             language: "tr".to_string(),
+            profile: String::new(),
             autostart: false,
             minimize_to_tray: false,
             close_to_tray: false,
             always_on_top: false,
             update_endpoint: String::new(),
+            auto_update_check: true,
+            last_update_check: String::new(),
+            last_update_result: String::new(),
+            last_update_version: String::new(),
         }
     }
+}
+
+pub fn is_valid_profile(profile: &str) -> bool {
+    matches!(profile, "personal" | "game" | "advanced")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,6 +151,9 @@ pub struct Storage {
     preferences: Mutex<AppPreferences>,
     history: Mutex<Vec<HistoryEntry>>,
     rollbacks: Mutex<HashMap<String, RollbackAction>>,
+    /// Serialises rollback execution so the same operation cannot be applied
+    /// twice and `rollback_one` cannot race with `rollback_all`.
+    rollback_lock: Mutex<()>,
 }
 
 impl Storage {
@@ -152,6 +181,10 @@ impl Storage {
             fs::create_dir_all(&fallback).map_err(|error| ApiError::io(error.to_string()))?;
             fallback
         };
+        Self::from_dir(data_dir, portable)
+    }
+
+    fn from_dir(data_dir: PathBuf, portable: bool) -> ApiResult<Self> {
         let backups_dir = data_dir.join("backups");
         fs::create_dir_all(&backups_dir).map_err(|error| ApiError::io(error.to_string()))?;
 
@@ -170,7 +203,13 @@ impl Storage {
             preferences: Mutex::new(normalize_preferences(preferences)?),
             history: Mutex::new(history),
             rollbacks: Mutex::new(rollbacks),
+            rollback_lock: Mutex::new(()),
         })
+    }
+
+    #[cfg(test)]
+    pub fn test_instance(data_dir: PathBuf) -> ApiResult<Self> {
+        Self::from_dir(data_dir, false)
     }
 
     pub fn is_portable(&self) -> bool {
@@ -241,6 +280,23 @@ impl Storage {
             .unwrap_or_default()
     }
 
+    /// Acquire the rollback execution lock. Callers must hold this guard for
+    /// the whole restore + history update sequence. Internal helpers never take
+    /// this lock again, so the ordering (rollback lock -> history/rollbacks
+    /// mutexes) is consistent and cannot deadlock.
+    pub fn begin_rollback(&self) -> ApiResult<std::sync::MutexGuard<'_, ()>> {
+        self.rollback_lock
+            .lock()
+            .map_err(|_| ApiError::new("state_error", "Geri alma kilidi alınamadı."))
+    }
+
+    pub fn entry(&self, id: &str) -> Option<HistoryEntry> {
+        self.history
+            .lock()
+            .ok()
+            .and_then(|guard| guard.iter().find(|item| item.id == id).cloned())
+    }
+
     pub fn record(
         &self,
         mut entry: HistoryEntry,
@@ -290,9 +346,13 @@ impl Storage {
             .history
             .lock()
             .map_err(|_| ApiError::new("state_error", "Geçmiş kilitlenemedi."))?;
-        if let Some(entry) = guard.iter_mut().find(|item| item.id == id) {
-            entry.undone = true;
-        }
+        let Some(entry) = guard.iter_mut().find(|item| item.id == id) else {
+            return Err(ApiError::new(
+                "no_history",
+                "Geri alınacak işlem geçmişte bulunamadı.",
+            ));
+        };
+        entry.undone = true;
         write_json(&self.data_dir.join("history.json"), &*guard)
     }
 
@@ -356,10 +416,25 @@ fn normalize_preferences(mut preferences: AppPreferences) -> ApiResult<AppPrefer
     if preferences.language != "tr" && preferences.language != "en" {
         preferences.language = "tr".to_string();
     }
+    let profile = preferences.profile.trim().to_lowercase();
+    preferences.profile = if is_valid_profile(&profile) {
+        profile
+    } else {
+        // Unknown or missing values intentionally fall back to "not selected"
+        // so the first-launch profile screen is shown instead of silently
+        // granting access to every module.
+        String::new()
+    };
     preferences.update_endpoint = preferences.update_endpoint.trim().to_string();
     if !preferences.update_endpoint.is_empty() {
         validate_https(&preferences.update_endpoint)?;
     }
+    preferences.last_update_check = preferences.last_update_check.trim().to_string();
+    preferences.last_update_version = preferences.last_update_version.trim().to_string();
+    preferences.last_update_result = match preferences.last_update_result.trim() {
+        "up_to_date" | "available" | "error" => preferences.last_update_result.trim().to_string(),
+        _ => String::new(),
+    };
     Ok(preferences)
 }
 
@@ -377,4 +452,84 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> ApiResult<()> {
         fs::remove_file(path).map_err(|error| ApiError::io(error.to_string()))?;
     }
     fs::rename(&temporary, path).map_err(|error| ApiError::io(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preferences_with_profile(profile: &str) -> AppPreferences {
+        AppPreferences {
+            profile: profile.to_string(),
+            ..AppPreferences::default()
+        }
+    }
+
+    #[test]
+    fn default_preferences_require_profile_selection() {
+        assert_eq!(AppPreferences::default().profile, "");
+        assert!(!is_valid_profile(""));
+    }
+
+    #[test]
+    fn normalize_preferences_accepts_known_profiles() {
+        for profile in ["personal", "game", "advanced"] {
+            let normalized = normalize_preferences(preferences_with_profile(profile))
+                .expect("known profile should normalize");
+            assert_eq!(normalized.profile, profile);
+        }
+    }
+
+    #[test]
+    fn normalize_preferences_trims_and_lowercases_profile() {
+        let normalized = normalize_preferences(preferences_with_profile("  GAME  "))
+            .expect("known profile should normalize");
+        assert_eq!(normalized.profile, "game");
+    }
+
+    #[test]
+    fn normalize_preferences_clears_unknown_profile() {
+        let normalized = normalize_preferences(preferences_with_profile("unrestricted"))
+            .expect("unknown profile should not fail");
+        assert_eq!(
+            normalized.profile, "",
+            "unknown values must not grant every module"
+        );
+    }
+
+    #[test]
+    fn legacy_preferences_without_profile_deserialize_to_unselected() {
+        let legacy = r#"{
+            "theme": "dark",
+            "language": "tr",
+            "autostart": false,
+            "minimize_to_tray": false,
+            "close_to_tray": false,
+            "always_on_top": false,
+            "update_endpoint": ""
+        }"#;
+        let parsed: AppPreferences =
+            serde_json::from_str(legacy).expect("legacy preferences should deserialize");
+        assert_eq!(parsed.profile, "");
+        assert!(
+            parsed.auto_update_check,
+            "legacy preferences must keep automatic update checks enabled by default"
+        );
+        assert!(parsed.last_update_check.is_empty());
+    }
+
+    #[test]
+    fn normalize_preferences_accepts_only_known_update_results() {
+        let mut preferences = AppPreferences::default();
+        preferences.last_update_result = "  available  ".to_string();
+        preferences.last_update_version = " 1.2.3 ".to_string();
+        let normalized = normalize_preferences(preferences).expect("valid update state");
+        assert_eq!(normalized.last_update_result, "available");
+        assert_eq!(normalized.last_update_version, "1.2.3");
+
+        let mut preferences = AppPreferences::default();
+        preferences.last_update_result = "something-else".to_string();
+        let normalized = normalize_preferences(preferences).expect("unknown state is ignored");
+        assert_eq!(normalized.last_update_result, "");
+    }
 }

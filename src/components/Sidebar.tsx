@@ -3,6 +3,7 @@ import {
   AppWindow,
   Clock3,
   Cpu,
+  Gamepad2,
   Gauge,
   Globe2,
   HardDrive,
@@ -10,14 +11,24 @@ import {
   Package,
   Settings,
   Shield,
+  SlidersHorizontal,
   Sparkles,
+  UserRound,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
 import { cn, formatUptime } from "../lib/utils";
 import { useApp } from "../lib/app-context";
 import { useI18n } from "../lib/i18n";
+import { isPageAllowed } from "../lib/profiles";
+import type { ProfileId } from "../lib/types";
 import { BrandMark } from "./Brand";
+
+const profileIcons: Record<ProfileId, LucideIcon> = {
+  personal: UserRound,
+  game: Gamepad2,
+  advanced: SlidersHorizontal,
+};
 
 export type PageId =
   | "dashboard"
@@ -69,7 +80,16 @@ export function Sidebar({
   onNavigate: (page: PageId) => void;
 }) {
   const { t, language } = useI18n();
-  const { snapshot, isAdmin } = useApp();
+  const { snapshot, isAdmin, preferences } = useApp();
+  const profile = preferences.profile;
+  const profileIcon = profile ? profileIcons[profile] : null;
+  const ProfileIcon = profileIcon;
+  const visibleGroups = groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => isPageAllowed(profile, item.id)),
+    }))
+    .filter((group) => group.items.length > 0);
   const health = snapshot?.health;
   const healthTone =
     health?.status === "critical"
@@ -81,7 +101,7 @@ export function Sidebar({
   return (
     <aside className="flex w-[232px] flex-none flex-col border-r border-[var(--border)] bg-[var(--rail)]">
       <nav className="scroll-area flex-1 px-2.5 py-3">
-        {groups.map((group, groupIndex) => (
+        {visibleGroups.map((group, groupIndex) => (
           <div
             key={group.labelKey}
             className={groupIndex === 0 ? "" : "mt-4"}
@@ -111,6 +131,27 @@ export function Sidebar({
       </nav>
 
       <div className="flex-none border-t border-[var(--border)] p-2.5">
+        {profile && ProfileIcon && (
+          <button
+            type="button"
+            onClick={() => onNavigate("settings")}
+            title={t("profile.change")}
+            className="mb-2 flex w-full items-center gap-2 rounded-[9px] border border-[var(--border)] bg-[var(--panel)] px-2.5 py-2 text-left transition-colors hover:border-[var(--border-strong)]"
+          >
+            <span className="grid h-6 w-6 flex-none place-items-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
+              <ProfileIcon size={12} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[8.5px] font-semibold uppercase tracking-[0.09em] text-[var(--faint)]">
+                {t("profile.current")}
+              </span>
+              <span className="block truncate text-[10.5px] font-semibold text-[var(--text-soft)]">
+                {t(`profile.${profile}.name`)}
+              </span>
+            </span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => onNavigate("dashboard")}
