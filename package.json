@@ -1,7 +1,7 @@
 {
   "name": "wincore-x",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.78.38",
   "type": "module",
   "scripts": {
     "dev": "vite --port 1420",
@@ -10,8 +10,12 @@
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
+    "build:release": "tauri build --no-bundle",
     "package:portable": "powershell -ExecutionPolicy Bypass -File scripts/package-portable.ps1",
-    "verify:manifest": "node scripts/verify-updater-manifest.mjs"
+    "verify:manifest": "node scripts/verify-updater-manifest.mjs",
+    "clean": "node scripts/clean-build.mjs",
+    "clean:all": "node scripts/clean-build.mjs --all",
+    "clean:check": "node scripts/clean-build.mjs --dry-run"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

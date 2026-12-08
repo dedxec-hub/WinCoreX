@@ -3,9 +3,16 @@ import type {
   AppPreferences,
   CleanupOption,
   CleanupResult,
+  CleanupDryRun,
   DefenderStatus,
   DnsInfo,
   DnsProvider,
+  DpiCheck,
+  DpiConfig,
+  DpiLists,
+  DpiLogs,
+  DpiStatus,
+  DpiStrategy,
   FirewallRule,
   FirewallStatus,
   HistoryEntry,
@@ -16,6 +23,12 @@ import type {
   SystemSnapshot,
   ToolResult,
   UpdaterConfig,
+  PersonalizationState,
+  PrivacyState,
+  AppxInventory,
+  AppxRemovalResult,
+  AppxRemovalTarget,
+  AppxScope,
   VisualEffectMode,
   WindowsService,
   WingetUpdates,
@@ -64,8 +77,18 @@ export const api = {
   applySmartActions: (ids: string[], backup: boolean) =>
     invoke<ToolResult>("apply_smart_actions", { ids, backup }),
   cleanupOptions: () => invoke<CleanupOption[]>("get_cleanup_options"),
-  runCleanup: (options: string[], backup: boolean) =>
-    invoke<CleanupResult>("run_cleanup", { options, backup }),
+  runCleanup: (
+    options: string[],
+    backup: boolean,
+    acknowledgeIrreversible = false,
+  ) =>
+    invoke<CleanupResult>("run_cleanup", {
+      options,
+      backup,
+      acknowledgeIrreversible,
+    }),
+  cleanupDryRun: (options: string[]) =>
+    invoke<CleanupDryRun>("cleanup_dry_run", { options }),
   cleanMemory: () => invoke<MemoryInfo>("clean_memory"),
   emptyWorkingSets: () => invoke<MemoryInfo>("empty_working_sets"),
 
@@ -140,6 +163,61 @@ export const api = {
     invoke<ToolResult>("control_service", { name, action }),
   setServiceStartup: (name: string, startupType: string) =>
     invoke<ToolResult>("set_service_startup", { name, startupType }),
+
+  dpiStatus: () => invoke<DpiStatus>("get_dpi_status"),
+  dpiConfig: () => invoke<DpiConfig>("get_dpi_config"),
+  saveDpiConfig: (config: DpiConfig) =>
+    invoke<DpiConfig>("save_dpi_config", { config }),
+  dpiStrategies: () => invoke<DpiStrategy[]>("get_dpi_strategies"),
+  dpiLists: () => invoke<DpiLists>("get_dpi_lists"),
+  saveDpiLists: (hostlist: string[], excludelist: string[]) =>
+    invoke<DpiLists>("save_dpi_lists", { hostlist, excludelist }),
+  dpiLogs: () => invoke<DpiLogs>("get_dpi_logs"),
+  clearDpiLogs: () => invoke<void>("clear_dpi_logs"),
+  installDpiService: (consent: boolean) =>
+    invoke<ToolResult>("install_dpi_service", { consent }),
+  removeDpiService: (consent: boolean) =>
+    invoke<ToolResult>("remove_dpi_service", { consent }),
+  startDpi: (consent: boolean) => invoke<ToolResult>("start_dpi", { consent }),
+  stopDpi: (consent: boolean) => invoke<ToolResult>("stop_dpi", { consent }),
+  restartDpi: (consent: boolean) =>
+    invoke<ToolResult>("restart_dpi", { consent }),
+  setDpiEngine: (engine: string, consent: boolean) =>
+    invoke<DpiStatus>("set_dpi_engine", { engine, consent }),
+  cleanupDpi: (consent: boolean) =>
+    invoke<ToolResult>("cleanup_dpi", { consent }),
+  setDpiStartup: (enabled: boolean, consent: boolean) =>
+    invoke<ToolResult>("set_dpi_startup", { enabled, consent }),
+  installDpiDriver: (consent: boolean) =>
+    invoke<ToolResult>("install_dpi_driver", { consent }),
+  removeDpiDriver: (consent: boolean) =>
+    invoke<ToolResult>("remove_dpi_driver", { consent }),
+  checkDpiConnectivity: () => invoke<DpiCheck[]>("check_dpi_connectivity"),
+  runDpiBlockcheck: (target: string, consent: boolean) =>
+    invoke<DpiCheck[]>("run_dpi_blockcheck", { target, consent }),
+
+  personalizationState: () =>
+    invoke<PersonalizationState>("get_personalization"),
+  setPersonalization: (id: string, enabled: boolean) =>
+    invoke<ToolResult>("set_personalization", { id, enabled }),
+
+  privacyState: () => invoke<PrivacyState>("get_privacy"),
+  setPrivacy: (id: string, enabled: boolean) =>
+    invoke<ToolResult>("set_privacy", { id, enabled }),
+
+  appxInventory: () => invoke<AppxInventory>("get_appx_inventory"),
+  removeAppx: (
+    targets: AppxRemovalTarget[],
+    scope: AppxScope,
+    createRestorePoint: boolean,
+  ) =>
+    invoke<AppxRemovalResult>("remove_appx", {
+      targets,
+      scope,
+      createRestorePoint,
+    }),
+  openStoreForPackage: (familyName: string) =>
+    invoke<void>("open_store_for_package", { familyName }),
 
   relaunchAsAdmin: () => invoke<void>("relaunch_as_admin"),
   updaterConfig: () => invoke<UpdaterConfig>("get_updater_config"),

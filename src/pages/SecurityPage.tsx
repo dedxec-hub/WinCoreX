@@ -44,12 +44,12 @@ import {
 
 type Tab = "firewall" | "defender";
 
-export function SecurityPage() {
+export function SecurityPage({ section }: { section: string }) {
   const { t } = useI18n();
   const { isAdmin } = useApp();
   const { confirm } = useConfirm();
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>("firewall");
+  const tab: Tab = section === "defender" ? "defender" : "firewall";
   const [firewall, setFirewall] = useState<FirewallStatus | null>(null);
   const [rules, setRules] = useState<FirewallRule[]>([]);
   const [defender, setDefender] = useState<DefenderStatus | null>(null);
@@ -315,28 +315,6 @@ export function SecurityPage() {
         eyebrow={t("nav.security")}
         title={t("security.title")}
         description={t("security.subtitle")}
-        action={
-          <div className="flex items-center gap-1 rounded-[9px] border border-[var(--border)] bg-[var(--panel)] p-1">
-            <button
-              type="button"
-              className="tab"
-              data-active={tab === "firewall"}
-              onClick={() => setTab("firewall")}
-            >
-              <Flame size={13} />
-              {t("security.tab.firewall")}
-            </button>
-            <button
-              type="button"
-              className="tab"
-              data-active={tab === "defender"}
-              onClick={() => setTab("defender")}
-            >
-              <Shield size={13} />
-              {t("security.tab.defender")}
-            </button>
-          </div>
-        }
       />
 
       {tab === "firewall" ? (

@@ -88,6 +88,28 @@ export interface CleanupResult {
   skipped_files: number;
   duration_ms: number;
   summary: string;
+  /** True when files were quarantined and the cleanup can be undone. */
+  backup: boolean;
+}
+
+export interface CleanupDryRunItem {
+  id: string;
+  paths: string[];
+  file_count: number;
+  folder_count: number;
+  total_size: number;
+  locked_count: number;
+  missing: boolean;
+  inaccessible: boolean;
+  sample_paths: string[];
+  locked_sample: string[];
+}
+
+export interface CleanupDryRun {
+  items: CleanupDryRunItem[];
+  is_admin: boolean;
+  total_files: number;
+  total_size: number;
 }
 
 export interface SmartSuggestion {
@@ -208,11 +230,14 @@ export interface CleanupOption {
     | "dns_cache"
     | "delivery_optimization"
     | "windows_update_cache"
-    | "recycle_bin";
+    | "recycle_bin"
+    | "game_cache";
   label: string;
   description: string;
   risk: RiskLevel;
   selected: boolean;
+  /** True when the option targets a protected location and needs elevation. */
+  requires_admin: boolean;
 }
 
 export interface OperationSpec {
@@ -224,7 +249,198 @@ export interface OperationSpec {
   backupSupported?: boolean;
 }
 
+export interface DpiConfig {
+  engine: string;
+  strategy_id: string;
+  filter: string;
+  custom_args: string[];
+  use_blacklist: boolean;
+}
+
+export interface DpiEngineStatus {
+  id: string;
+  label: string;
+  available: boolean;
+  version: string;
+  source: string;
+  license: string;
+}
+
+export interface DpiStrategy {
+  id: string;
+  args: string[];
+  recommended: boolean;
+  builtin: boolean;
+}
+
+export interface DpiConflict {
+  id: string;
+  detail: string;
+}
+
+export interface DpiStatus {
+  engine_available: boolean;
+  engine_version: string;
+  engine_dir: string;
+  engine_source: string;
+  engine_license: string;
+  engines: DpiEngineStatus[];
+  is_admin: boolean;
+  running: boolean;
+  ready: boolean;
+  mode: "service" | "process" | "stopped" | string;
+  active_engine: string;
+  selected_engine: string;
+  selected_strategy: string;
+  selected_filter: string;
+  service_name: string;
+  service_installed: boolean;
+  service_owned: boolean;
+  service_running: boolean;
+  service_state: string;
+  service_start_mode: string;
+  service_command: string;
+  process_running: boolean;
+  process_id: number | null;
+  driver_installed: boolean;
+  driver_state: string;
+  driver_name: string;
+  autostart: boolean;
+  active_strategy: string;
+  active_filter: string;
+  active_args: string;
+  conflicts: DpiConflict[];
+}
+
+export interface DpiLists {
+  hostlist: string[];
+  excludelist: string[];
+  effective_count: number;
+  hostlist_path: string;
+  excludelist_path: string;
+  effective_path: string;
+}
+
+export interface DpiLogs {
+  lines: string[];
+  path: string;
+  engine_lines: string[];
+  engine_path: string;
+}
+
+export interface DpiCheck {
+  id: string;
+  url: string;
+  ok: boolean;
+  status: string;
+  latency_ms: number;
+  detail: string;
+}
+
 export interface ConfirmResult {
   confirmed: boolean;
   backup: boolean;
+}
+
+export interface PersonalizationSetting {
+  id: string;
+  enabled: boolean;
+  /** False when the value is absent and the reported state is the default. */
+  explicit: boolean;
+  supported: boolean;
+  reason: string;
+  requires_restart: boolean;
+  requires_admin: boolean;
+}
+
+export interface PersonalizationState {
+  settings: PersonalizationSetting[];
+  windows_build: number;
+  is_admin: boolean;
+}
+
+export interface PrivacySetting {
+  id: string;
+  group: string;
+  enabled: boolean;
+  /** False when at least one underlying value is absent (Windows default). */
+  explicit: boolean;
+  supported: boolean;
+  reason: string;
+  requires_admin: boolean;
+  requires_restart: boolean;
+  risk: RiskLevel;
+  min_build: number;
+}
+
+export interface PrivacyState {
+  settings: PrivacySetting[];
+  windows_build: number;
+  windows_edition: string;
+  is_admin: boolean;
+}
+
+export type AppxCategory = "system" | "oem" | "optional" | "framework" | "unknown";
+export type AppxScope = "user" | "all_users" | "provisioned";
+export type AppxRestoreState =
+  | "restore_available"
+  | "conditional_restore"
+  | "not_restorable";
+
+export interface AppxPackage {
+  name: string;
+  packageName: string;
+  packageFullName: string;
+  packageFamilyName: string;
+  publisher: string;
+  version: string;
+  architecture: string;
+  isFramework: boolean;
+  nonRemovable: boolean;
+  signatureKind: string;
+  installLocation: string;
+  isBundle: boolean;
+  installedCurrentUser: boolean;
+  installedAllUsers: boolean;
+  provisioned: boolean;
+  users: string[];
+  scope: string;
+  category: AppxCategory;
+  removable: boolean;
+  protectedReason: string;
+  restore: AppxRestoreState;
+}
+
+export interface AppxInventory {
+  packages: AppxPackage[];
+  isAdmin: boolean;
+  allUsersAvailable: boolean;
+  provisionedAvailable: boolean;
+  errors: string[];
+  scannedAt: string;
+}
+
+export interface AppxRemovalTarget {
+  packageFullName: string;
+  packageFamilyName: string;
+  packageName: string;
+}
+
+export interface AppxRemovalItem {
+  packageFullName: string;
+  packageFamilyName: string;
+  name: string;
+  success: boolean;
+  verified: boolean;
+  error: string;
+  restore: AppxRestoreState;
+}
+
+export interface AppxRemovalResult {
+  scope: AppxScope;
+  items: AppxRemovalItem[];
+  restorePointCreated: boolean;
+  restorePointError: string;
+  removedCount: number;
+  failedCount: number;
 }

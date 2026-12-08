@@ -38,6 +38,8 @@ import {
 } from "../lib/utils";
 import { useConfirm } from "../components/ConfirmProvider";
 import { useToast } from "../components/ToastProvider";
+import { isFeatureAllowed, isPageAllowed } from "../lib/profiles";
+import { APP_VERSION_LABEL } from "../lib/version";
 import { GaugeRing, UsageChart } from "../components/charts";
 import { Badge, RiskBadge, StatusDot } from "../components/Badges";
 import {
@@ -61,8 +63,16 @@ export function DashboardPage({
   onNavigate: (page: PageId) => void;
 }) {
   const { t, language } = useI18n();
-  const { snapshot, metrics, isAdmin, refreshSnapshot, loading, backendError } =
-    useApp();
+  const {
+    snapshot,
+    metrics,
+    isAdmin,
+    refreshSnapshot,
+    loading,
+    backendError,
+    preferences,
+  } = useApp();
+  const profile = preferences.profile;
   const { confirm } = useConfirm();
   const toast = useToast();
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -71,8 +81,19 @@ export function DashboardPage({
   const [analyzing, setAnalyzing] = useState(false);
   const [applying, setApplying] = useState(false);
   const [quickBusy, setQuickBusy] = useState<string | null>(null);
+  const showSmart = isFeatureAllowed(profile, "dashboard.smart");
+  const showQuickClean = isFeatureAllowed(profile, "dashboard.quickClean");
+  const showQuickMemory = isFeatureAllowed(profile, "dashboard.quickMemory");
+  const showQuickDns = isPageAllowed(profile, "dns");
+  const showQuickHistory = isFeatureAllowed(profile, "dashboard.quickHistory");
+  const showRecent = isFeatureAllowed(profile, "dashboard.recent");
+  const hasAnyQuickAction = showQuickClean || showQuickMemory || showQuickDns || showQuickHistory;
 
   useEffect(() => {
+    if (!showRecent) {
+      setHistory([]);
+      return;
+    }
     let active = true;
     api
       .history()
@@ -83,9 +104,12 @@ export function DashboardPage({
     return () => {
       active = false;
     };
-  }, []);
+  }, [showRecent]);
 
   const ramPercent = snapshot ? percentage(snapshot.ram_used, snapshot.ram_total) : 0;
+  const visibleSuggestions = (analysis?.suggestions ?? []).filter(
+    (item) => item.id !== "startup_apps" || isPageAllowed(profile, "tools"),
+  );
   const cpu = snapshot?.cpu_percent ?? 0;
   const diskUsed = snapshot
     ? snapshot.disks.reduce((total, disk) => total + (disk.total - disk.free), 0)
@@ -228,7 +252,8 @@ export function DashboardPage({
 
   const toggleSuggestion = (item: SmartSuggestion) => {
     if (!item.actionable) {
-      onNavigate(item.id === "startup_apps" ? "tools" : "optimization");
+      const target = item.id === "startup_apps" ? "tools" : "optimization";
+      if (isPageAllowed(profile, target)) onNavigate(target);
       return;
     }
     setSelected((previous) =>
@@ -243,11 +268,22 @@ export function DashboardPage({
       <PageHeader
         eyebrow={t("dashboard.eyebrow")}
         title={t("dashboard.greeting")}
-        description={t("dashboard.subtitle", {
-          host: snapshot?.hostname ?? "—",
-        })}
+        description={
+          <span className="block">
+            {t("dashboard.subtitle", {
+              host: snapshot?.hostname ?? "—",
+            })}
+            <span className="welcome-fade mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--accent)]">
+              <Sparkles size={11} />
+              {t("dashboard.welcome")}
+            </span>
+          </span>
+        }
         action={
           <div className="flex items-center gap-2">
+            {profile && (
+              <Badge tone="accent">{t(`profile.${profile}.name`)}</Badge>
+            )}
             <span className="flex items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1.5 text-[10.5px] text-[var(--muted)]">
               <span className="status-dot pulse-soft" />
               {t("dashboard.live")}
@@ -494,43 +530,44 @@ export function DashboardPage({
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3 text-[10px] text-[var(--faint)]">
               <span>{snapshot?.os_name ?? "—"}</span>
-              <span>{snapshot?.app_version ?? "1.0.0"}</span>
+              <span>{APP_VERSION_LABEL}</span>
             </div>
           </div>
         </Card>
 
-        <Card className="col-span-8 overflow-hidden">
-          <div className="relative">
-            <div className="hero-glow" />
-            <div className="relative flex items-start justify-between gap-4 px-4 pb-3 pt-4">
-              <div className="flex items-start gap-2.5">
-                <div className="grid h-8 w-8 place-items-center rounded-[8px] border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]">
-                  <BrainCircuit size={16} />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-display text-[13.5px] font-semibold">
-                      {t("dashboard.smart")}
-                    </h3>
-                    <Badge tone="accent">{t("common.recommended")}</Badge>
+        {showSmart && (
+          <Card className="col-span-8 overflow-hidden">
+            <div className="relative">
+              <div className="hero-glow" />
+              <div className="relative flex items-start justify-between gap-4 px-4 pb-3 pt-4">
+                <div className="flex items-start gap-2.5">
+                  <div className="grid h-8 w-8 place-items-center rounded-[8px] border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]">
+                    <BrainCircuit size={16} />
                   </div>
-                  <p className="mt-0.5 max-w-[460px] text-[11px] leading-[1.5] text-[var(--muted)]">
-                    {t("dashboard.smartDesc")}
-                  </p>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-display text-[13.5px] font-semibold">
+                        {t("dashboard.smart")}
+                      </h3>
+                      <Badge tone="accent">{t("common.recommended")}</Badge>
+                    </div>
+                    <p className="mt-0.5 max-w-[460px] text-[11px] leading-[1.5] text-[var(--muted)]">
+                      {t("dashboard.smartDesc")}
+                    </p>
+                  </div>
                 </div>
+                {!analysis && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon={<Zap size={13} />}
+                    loading={analyzing}
+                    onClick={() => void analyze()}
+                  >
+                    {analyzing ? t("smart.analyzing") : t("dashboard.smartStart")}
+                  </Button>
+                )}
               </div>
-              {!analysis && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={<Zap size={13} />}
-                  loading={analyzing}
-                  onClick={() => void analyze()}
-                >
-                  {analyzing ? t("smart.analyzing") : t("dashboard.smartStart")}
-                </Button>
-              )}
-            </div>
 
             {analyzing && (
               <div className="mx-4 mb-4 rounded-[9px] border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
@@ -550,9 +587,9 @@ export function DashboardPage({
               <div className="px-4 pb-4">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-[11px] text-[var(--muted)]">
-                    {analysis.suggestions.length > 0
+                    {visibleSuggestions.length > 0
                       ? t("dashboard.smartFound", {
-                          count: analysis.suggestions.length,
+                          count: visibleSuggestions.length,
                         })
                       : t("smart.noSuggestions")}
                   </span>
@@ -576,7 +613,7 @@ export function DashboardPage({
                   </div>
                 </div>
                 <div className="grid gap-1.5">
-                  {analysis.suggestions.map((item) => {
+                  {visibleSuggestions.map((item) => {
                     const checked = selected.includes(item.id);
                     return (
                       <button
@@ -649,42 +686,53 @@ export function DashboardPage({
             )}
           </div>
         </Card>
+        )}
 
-        <Card className="col-span-4">
-          <CardHeader
-            title={t("dashboard.quickActions")}
-            icon={<Zap size={14} />}
-          />
-          <div className="grid grid-cols-2 gap-2 p-3">
-            <QuickAction
-              icon={<Eraser size={14} />}
-              title={t("dashboard.quickClean")}
-              description={t("dashboard.quickCleanDesc")}
-              loading={quickBusy === "clean"}
-              onClick={() => void runQuickClean()}
+        {hasAnyQuickAction && (
+          <Card className="col-span-4">
+            <CardHeader
+              title={t("dashboard.quickActions")}
+              icon={<Zap size={14} />}
             />
-            <QuickAction
-              icon={<MemoryStick size={14} />}
-              title={t("dashboard.quickMemory")}
-              description={t("dashboard.quickMemoryDesc")}
-              loading={quickBusy === "memory"}
-              onClick={() => void cleanRam()}
-            />
-            <QuickAction
-              icon={<Globe2 size={14} />}
-              title={t("dashboard.quickDns")}
-              description={t("dashboard.quickDnsDesc")}
-              loading={quickBusy === "dns"}
-              onClick={() => void runQuickDns()}
-            />
-            <QuickAction
-              icon={<History size={14} />}
-              title={t("dashboard.quickHistory")}
-              description={t("dashboard.quickHistoryDesc")}
-              onClick={() => onNavigate("history")}
-            />
-          </div>
-        </Card>
+            <div className="grid grid-cols-2 gap-2 p-3">
+              {showQuickClean && (
+                <QuickAction
+                  icon={<Eraser size={14} />}
+                  title={t("dashboard.quickClean")}
+                  description={t("dashboard.quickCleanDesc")}
+                  loading={quickBusy === "clean"}
+                  onClick={() => void runQuickClean()}
+                />
+              )}
+              {showQuickMemory && (
+                <QuickAction
+                  icon={<MemoryStick size={14} />}
+                  title={t("dashboard.quickMemory")}
+                  description={t("dashboard.quickMemoryDesc")}
+                  loading={quickBusy === "memory"}
+                  onClick={() => void cleanRam()}
+                />
+              )}
+              {showQuickDns && (
+                <QuickAction
+                  icon={<Globe2 size={14} />}
+                  title={t("dashboard.quickDns")}
+                  description={t("dashboard.quickDnsDesc")}
+                  loading={quickBusy === "dns"}
+                  onClick={() => void runQuickDns()}
+                />
+              )}
+              {showQuickHistory && (
+                <QuickAction
+                  icon={<History size={14} />}
+                  title={t("dashboard.quickHistory")}
+                  description={t("dashboard.quickHistoryDesc")}
+                  onClick={() => onNavigate("history")}
+                />
+              )}
+            </div>
+          </Card>
+        )}
 
         <Card className="col-span-7">
           <CardHeader
@@ -753,50 +801,52 @@ export function DashboardPage({
           </div>
         </Card>
 
-        <Card className="col-span-5">
-          <CardHeader
-            title={t("dashboard.recent")}
-            icon={<Clock3 size={14} />}
-            action={
-              <button
-                type="button"
-                className="flex items-center gap-1 text-[10.5px] font-medium text-[var(--accent)] hover:opacity-80"
-                onClick={() => onNavigate("history")}
-              >
-                {t("common.all")}
-                <ArrowRight size={11} />
-              </button>
-            }
-          />
-          {history.length === 0 ? (
-            <EmptyState
-              icon={<History size={16} />}
-              title={t("dashboard.noRecent")}
-            />
-          ) : (
-            <div className="p-1.5">
-              {history.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex items-start gap-2.5 rounded-[7px] px-2.5 py-2 transition-colors hover:bg-[var(--panel-2)]"
+        {showRecent && (
+          <Card className="col-span-5">
+            <CardHeader
+              title={t("dashboard.recent")}
+              icon={<Clock3 size={14} />}
+              action={
+                <button
+                  type="button"
+                  className="flex items-center gap-1 text-[10.5px] font-medium text-[var(--accent)] hover:opacity-80"
+                  onClick={() => onNavigate("history")}
                 >
-                  <div className="mt-0.5 grid h-6 w-6 flex-none place-items-center rounded-full border border-[var(--border)] bg-[var(--panel-2)] text-[var(--muted)]">
-                    <History size={11} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[11px] font-medium text-[var(--text-soft)]">
-                      {t(entry.operation)}
+                  {t("common.all")}
+                  <ArrowRight size={11} />
+                </button>
+              }
+            />
+            {history.length === 0 ? (
+              <EmptyState
+                icon={<History size={16} />}
+                title={t("dashboard.noRecent")}
+              />
+            ) : (
+              <div className="p-1.5">
+                {history.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex items-start gap-2.5 rounded-[7px] px-2.5 py-2 transition-colors hover:bg-[var(--panel-2)]"
+                  >
+                    <div className="mt-0.5 grid h-6 w-6 flex-none place-items-center rounded-full border border-[var(--border)] bg-[var(--panel-2)] text-[var(--muted)]">
+                      <History size={11} />
                     </div>
-                    <div className="mt-0.5 text-[9.5px] text-[var(--faint)]">
-                      {formatDate(entry.timestamp, language)}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11px] font-medium text-[var(--text-soft)]">
+                        {t(entry.operation)}
+                      </div>
+                      <div className="mt-0.5 text-[9.5px] text-[var(--faint)]">
+                        {formatDate(entry.timestamp, language)}
+                      </div>
                     </div>
+                    <RiskBadge level={entry.risk} showIcon={false} />
                   </div>
-                  <RiskBadge level={entry.risk} showIcon={false} />
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
       </div>
     </div>
   );

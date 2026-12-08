@@ -14,6 +14,7 @@ import {
   MonitorCog,
   Network,
   RefreshCcw,
+  Search,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -24,11 +25,13 @@ import { api, normalizeError } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useApp } from "../lib/app-context";
 import type {
+  CleanupDryRun,
   CleanupOption,
   CleanupResult,
   VisualEffectMode,
 } from "../lib/types";
 import { cn, formatBytes } from "../lib/utils";
+import { isFeatureAllowed } from "../lib/profiles";
 import { useConfirm } from "../components/ConfirmProvider";
 import { useToast } from "../components/ToastProvider";
 import { Badge, RiskBadge } from "../components/Badges";
@@ -57,27 +60,35 @@ const cleanupMeta: Record<
   delivery_optimization: { icon: <HardDrive size={14} />, risk: "attention" },
   windows_update_cache: { icon: <RefreshCcw size={14} />, risk: "attention" },
   recycle_bin: { icon: <Trash2 size={14} />, risk: "attention" },
+  game_cache: { icon: <Gamepad2 size={14} />, risk: "safe" },
 };
 
 export function OptimizationPage({
   onNavigate,
+  section,
 }: {
   onNavigate: (page: PageId) => void;
+  section: string;
 }) {
   const { t } = useI18n();
-  const { isAdmin, refreshSnapshot } = useApp();
+  const { isAdmin, refreshSnapshot, preferences } = useApp();
   const { confirm } = useConfirm();
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>("clean");
+  const tab: Tab = section === "gaming" || section === "network" ? section : "clean";
   const [options, setOptions] = useState<CleanupOption[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [cleaning, setCleaning] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<CleanupResult | null>(null);
+  const [preview, setPreview] = useState<CleanupDryRun | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [visualEffects, setVisualEffects] = useState<string>("");
   const [gameMode, setGameMode] = useState(false);
   const [gameBusy, setGameBusy] = useState(false);
   const [networkBusy, setNetworkBusy] = useState<string | null>(null);
+
+  const profile = preferences.profile;
+  const showGameCache = isFeatureAllowed(profile, "optimization.gameCache");
 
   const visualOptions: {
     mode: VisualEffectMode;
@@ -107,9 +118,12 @@ export function OptimizationPage({
       .cleanupOptions()
       .then((items) => {
         if (!active) return;
-        setOptions(items);
+        const visible = items.filter(
+          (item) => item.id !== "game_cache" || showGameCache,
+        );
+        setOptions(visible);
         setSelected(
-          items.filter((item) => item.selected).map((item) => item.id),
+          visible.filter((item) => item.selected).map((item) => item.id),
         );
       })
       .catch((error) => {
@@ -133,7 +147,7 @@ export function OptimizationPage({
     return () => {
       active = false;
     };
-  }, [t, toast]);
+  }, [showGameCache, t, toast]);
 
   const selectedOptions = useMemo(
     () => options.filter((option) => selected.includes(option.id)),
@@ -150,6 +164,7 @@ export function OptimizationPage({
         : [...previous, id],
     );
     setLastResult(null);
+    setPreview(null);
   };
 
   const selectPreset = (preset: "quick" | "advanced" | "all") => {
@@ -173,6 +188,7 @@ export function OptimizationPage({
       setSelected(options.map((option) => option.id));
     }
     setLastResult(null);
+    setPreview(null);
   };
 
   const clean = async (ids: string[]) => {
@@ -182,30 +198,61 @@ export function OptimizationPage({
     }
     const includesRecycle = ids.includes("recycle_bin");
     const includesUpdate = ids.includes("windows_update_cache");
+    const includesDelivery = ids.includes("delivery_optimization");
+    // Derive the admin requirement from the shared option metadata so the UI
+    // stays in sync with the backend gate.
+    const requiresAdmin = options.some(
+      (option) => ids.includes(option.id) && option.requires_admin,
+    );
+    // Recycle Bin contents cannot be reconstructed, so a batch that includes it
+    // is offered without a backup and requires an explicit acknowledgement.
     const result = await confirm({
       title: t("opt.cleanTitle"),
       description: t("opt.confirmClean", { count: ids.length }),
-      impact: `${t("opt.cleanImpact")}${includesRecycle ? `\n${t("opt.recycleWarning")}` : ""}${includesUpdate ? `\n${t("clean.windows_update_cache.desc")}` : ""}`,
-      risk: includesUpdate ? "attention" : "safe",
-      backupSupported: false,
-      requiresAdmin: includesUpdate,
+      impact: `${t("opt.cleanImpact")}${includesRecycle ? `\n${t("opt.recycleWarning")}` : ""}${includesUpdate ? `\n${t("clean.windows_update_cache.desc")}` : ""}${includesDelivery ? `\n${t("clean.delivery_optimization.desc")}` : ""}`,
+      risk: includesRecycle || requiresAdmin ? "attention" : "safe",
+      backupSupported: !includesRecycle,
+      acknowledgeLabel: includesRecycle
+        ? t("opt.recycleAcknowledge")
+        : undefined,
+      requiresAdmin,
       confirmLabel: t("opt.runSelected"),
     });
     if (!result.confirmed) return;
     setCleaning(ids.length > 5 ? "advanced" : "quick");
     setLastResult(null);
     try {
-      const cleanup = await api.runCleanup(ids, false);
+      const cleanup = await api.runCleanup(
+        ids,
+        includesRecycle ? false : result.backup,
+        includesRecycle,
+      );
       setLastResult(cleanup);
       toast.success(
         t("opt.cleanSuccess"),
-        `${formatBytes(cleanup.freed_bytes)} · ${cleanup.removed_files} ${t("opt.removed").toLowerCase()}`,
+        `${formatBytes(cleanup.freed_bytes)} · ${cleanup.removed_files} ${t(cleanup.backup ? "opt.backedUp" : "opt.removed").toLowerCase()}`,
       );
       await refreshSnapshot();
     } catch (error) {
       toast.error(t("error.prefix"), normalizeError(error).message);
     } finally {
       setCleaning(null);
+    }
+  };
+
+  const runPreview = async (ids: string[]) => {
+    if (ids.length === 0) {
+      toast.warning(t("opt.noneSelected"));
+      return;
+    }
+    setPreviewing(true);
+    setPreview(null);
+    try {
+      setPreview(await api.cleanupDryRun(ids));
+    } catch (error) {
+      toast.error(t("error.prefix"), normalizeError(error).message);
+    } finally {
+      setPreviewing(false);
     }
   };
 
@@ -301,37 +348,6 @@ export function OptimizationPage({
         eyebrow={t("nav.optimization")}
         title={t("opt.title")}
         description={t("opt.subtitle")}
-        action={
-          <div className="flex items-center gap-1 rounded-[9px] border border-[var(--border)] bg-[var(--panel)] p-1">
-            <button
-              type="button"
-              className="tab"
-              data-active={tab === "clean"}
-              onClick={() => setTab("clean")}
-            >
-              <Eraser size={13} />
-              {t("opt.tab.clean")}
-            </button>
-            <button
-              type="button"
-              className="tab"
-              data-active={tab === "gaming"}
-              onClick={() => setTab("gaming")}
-            >
-              <Gamepad2 size={13} />
-              {t("opt.tab.gaming")}
-            </button>
-            <button
-              type="button"
-              className="tab"
-              data-active={tab === "network"}
-              onClick={() => setTab("network")}
-            >
-              <Network size={13} />
-              {t("opt.tab.network")}
-            </button>
-          </div>
-        }
       />
 
       {tab === "clean" && (
@@ -410,10 +426,20 @@ export function OptimizationPage({
                                 </span>
                                 {t(`clean.${option.id}`)}
                               </span>
-                              <RiskBadge
-                                level={option.risk}
-                                showIcon={option.risk !== "safe"}
-                              />
+                              <span className="flex items-center gap-1.5">
+                                <RiskBadge
+                                  level={option.risk}
+                                  showIcon={option.risk !== "safe"}
+                                />
+                                {option.requires_admin && (
+                                  <span
+                                    title={t("common.adminRequired")}
+                                    className="text-[var(--warning)]"
+                                  >
+                                    <ShieldAlert size={13} />
+                                  </span>
+                                )}
+                              </span>
                             </span>
                             <span className="mt-1 block text-[10px] leading-[1.5] text-[var(--muted)]">
                               {t(`clean.${option.id}.desc`)}
@@ -434,6 +460,16 @@ export function OptimizationPage({
                   </div>
                   <div className="flex items-center gap-2">
                     <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Search size={13} />}
+                      loading={previewing}
+                      disabled={selected.length === 0}
+                      onClick={() => void runPreview(selected)}
+                    >
+                      {t("opt.preview")}
+                    </Button>
+                    <Button
                       variant="primary"
                       size="sm"
                       icon={<Sparkles size={13} />}
@@ -447,6 +483,103 @@ export function OptimizationPage({
                 </div>
               </div>
             </Card>
+
+            {preview && (
+              <Card>
+                <CardHeader
+                  title={t("opt.previewTitle")}
+                  description={`${t("opt.previewDesc")} · ${preview.total_files} ${t("opt.previewFiles").toLowerCase()} · ${formatBytes(preview.total_size)}`}
+                  icon={<Search size={14} />}
+                />
+                <div className="divide-y divide-[var(--border)]">
+                  {preview.items.map((item) => (
+                    <div key={item.id} className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11.5px] font-semibold text-[var(--text)]">
+                          {t(`clean.${item.id}`)}
+                        </span>
+                        {item.missing && (
+                          <Badge tone="neutral">{t("opt.previewMissing")}</Badge>
+                        )}
+                        {item.inaccessible && (
+                          <Badge tone="warning">
+                            {t("opt.previewInaccessible")}
+                          </Badge>
+                        )}
+                        {item.id === "recycle_bin" && (
+                          <Badge tone="danger">
+                            {t("opt.previewIrreversible")}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-[var(--muted)]">
+                        <span>
+                          {t("opt.previewFiles")}:{" "}
+                          <span className="numeric text-[var(--text-soft)]">
+                            {item.file_count}
+                          </span>
+                        </span>
+                        {item.folder_count > 0 && (
+                          <span>
+                            {t("opt.previewFolders")}:{" "}
+                            <span className="numeric text-[var(--text-soft)]">
+                              {item.folder_count}
+                            </span>
+                          </span>
+                        )}
+                        <span>
+                          {t("opt.previewSize")}:{" "}
+                          <span className="numeric text-[var(--text-soft)]">
+                            {formatBytes(item.total_size)}
+                          </span>
+                        </span>
+                        {item.locked_count > 0 && (
+                          <span>
+                            {t("opt.previewLocked")}:{" "}
+                            <span className="numeric text-[var(--warning)]">
+                              {item.locked_count}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                      {item.sample_paths.length > 0 && (
+                        <div className="mt-1.5">
+                          <div className="text-[9px] uppercase tracking-wide text-[var(--faint)]">
+                            {t("opt.previewSample")}
+                          </div>
+                          <div className="mt-0.5 max-h-[72px] overflow-hidden rounded-[6px] border border-[var(--border)] bg-[var(--bg-elevated)] p-2 font-mono text-[9.5px] leading-relaxed text-[var(--muted)]">
+                            {item.sample_paths.slice(0, 6).map((path) => (
+                              <div key={path} className="truncate" title={path}>
+                                {path}
+                              </div>
+                            ))}
+                            {item.file_count > 6 && (
+                              <div className="text-[var(--faint)]">
+                                … +{item.file_count - 6}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      {item.locked_sample.length > 0 && (
+                        <div className="mt-1.5">
+                          <div className="text-[9px] uppercase tracking-wide text-[var(--faint)]">
+                            {t("opt.previewLocked")}
+                          </div>
+                          <div className="mt-0.5 max-h-[72px] overflow-hidden rounded-[6px] border border-[var(--border)] bg-[var(--bg-elevated)] p-2 font-mono text-[9.5px] leading-relaxed text-[var(--warning)]">
+                            {item.locked_sample.slice(0, 4).map((path) => (
+                              <div key={path} className="truncate" title={path}>
+                                {path}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
 
             {lastResult && (
               <Card className="p-4">
@@ -470,11 +603,11 @@ export function OptimizationPage({
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <ResultStat
-                    label={t("opt.freed")}
+                    label={lastResult.backup ? t("opt.backupSize") : t("opt.freed")}
                     value={formatBytes(lastResult.freed_bytes)}
                   />
                   <ResultStat
-                    label={t("opt.removed")}
+                    label={lastResult.backup ? t("opt.backedUp") : t("opt.removed")}
                     value={lastResult.removed_files.toLocaleString()}
                   />
                   <ResultStat

@@ -1,5 +1,5 @@
 use crate::error::{ApiError, ApiResult};
-use chrono::{SecondsFormat, Utc};
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -112,6 +112,28 @@ pub struct DnsAdapterBackup {
     pub servers: Vec<String>,
 }
 
+/// One file moved from its original location into the cleanup quarantine.
+/// `original` is the absolute source path; `backup` is the file's path inside
+/// the operation backup root.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CleanupFile {
+    pub original: String,
+    pub backup: String,
+}
+
+/// Exact snapshot of a single registry value (including the absence of its key
+/// or value) used to restore personalization settings precisely.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegistryValueBackup {
+    pub hive: String,
+    pub key: String,
+    pub name: String,
+    pub key_existed: bool,
+    pub value_existed: bool,
+    pub vtype: u32,
+    pub data: Vec<u8>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RollbackAction {
@@ -131,6 +153,36 @@ pub enum RollbackAction {
         cloud: u32,
         samples: u32,
     },
+    DpiService {
+        #[serde(default)]
+        remove: bool,
+        #[serde(default)]
+        start: bool,
+        #[serde(default)]
+        bin_path: Option<String>,
+        #[serde(default)]
+        display_name: Option<String>,
+    },
+    DpiDriver {
+        #[serde(default)]
+        remove: bool,
+        #[serde(default)]
+        exe_path: Option<String>,
+    },
+    /// Cleanup files quarantined under a backup root inside the app data
+    /// directory. Restoring moves every quarantined file back to its original
+    /// absolute path.
+    CleanupFiles {
+        root: String,
+        #[serde(default)]
+        count: usize,
+    },
+    /// Registry values captured before a personalization change. Restoring
+    /// recreates exact value types/data and removes values or keys that did not
+    /// previously exist.
+    RegistryValues {
+        entries: Vec<RegistryValueBackup>,
+    },
 }
 
 impl RollbackAction {
@@ -140,8 +192,47 @@ impl RollbackAction {
             RollbackAction::Dns { .. } => true,
             RollbackAction::FirewallConfig { .. } => true,
             RollbackAction::Defender { .. } => true,
+            RollbackAction::DpiService { .. } => true,
+            RollbackAction::DpiDriver { .. } => true,
+            // Quarantined files may originate from protected system folders
+            // such as C:\Windows\Temp, so restoring is always treated as an
+            // elevated operation.
+            RollbackAction::CleanupFiles { .. } => true,
+            RollbackAction::RegistryValues { entries } => entries.iter().any(|entry| {
+                entry.hive.eq_ignore_ascii_case("HKLM")
+                    || entry.hive.eq_ignore_ascii_case("HKEY_LOCAL_MACHINE")
+            }),
         }
     }
+}
+
+/// Default quarantine retention window: cleanup backups older than this many
+/// days are pruned at startup.
+pub const DEFAULT_RETENTION_DAYS: u32 = 7;
+
+/// Result of one automatic retention sweep over the cleanup quarantine.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct PruneSummary {
+    /// Backup directories removed in this sweep.
+    pub pruned: usize,
+    /// Backup directories kept (within the window, or with unreliable metadata).
+    pub kept: usize,
+    /// True when a rollback was in progress and the sweep was skipped entirely.
+    pub busy: bool,
+    /// Non-fatal problems encountered (the app keeps running regardless).
+    pub errors: Vec<String>,
+}
+
+/// Returns `true` when a cleanup backup recorded at `timestamp` (RFC 3339) is
+/// older than `retention_days` relative to `now`. Missing or unparseable
+/// timestamps never expire: an unreliable date is preserved, not deleted.
+pub fn is_expired(timestamp: &str, now: DateTime<Utc>, retention_days: u32) -> bool {
+    let Ok(recorded) = DateTime::parse_from_rfc3339(timestamp.trim()) else {
+        return false;
+    };
+    let recorded = recorded.with_timezone(&Utc);
+    let cutoff = now - Duration::days(retention_days as i64);
+    recorded < cutoff
 }
 
 pub struct Storage {
@@ -385,6 +476,121 @@ impl Storage {
         }
         None
     }
+
+    /// Non-blocking variant of [`begin_rollback`]: returns `None` when a
+    /// rollback is already in progress so a background task can skip instead of
+    /// waiting.
+    pub fn try_begin_rollback(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        self.rollback_lock.try_lock().ok()
+    }
+
+    /// Marks a history entry as no longer undoable (its backup was pruned).
+    /// Missing entries are not an error.
+    pub fn mark_not_undoable(&self, id: &str) -> ApiResult<()> {
+        let mut guard = self
+            .history
+            .lock()
+            .map_err(|_| ApiError::new("state_error", "Geçmiş kilitlenemedi."))?;
+        if let Some(entry) = guard.iter_mut().find(|item| item.id == id) {
+            entry.undoable = false;
+        }
+        write_json(&self.data_dir.join("history.json"), &*guard)
+    }
+
+    /// Removes cleanup quarantine backups older than `retention_days`. Only
+    /// directories referenced by a `CleanupFiles` rollback record are ever
+    /// touched, and every path is re-validated to live inside the application
+    /// backup folder before deletion. Backups with a missing, unparseable or
+    /// out-of-scope path are preserved. Never panics; failures are reported in
+    /// the returned summary.
+    pub fn prune_expired_cleanup_backups(&self, retention_days: u32) -> PruneSummary {
+        let mut summary = PruneSummary::default();
+
+        // If a restore is running, do not interfere: skip this sweep entirely.
+        let Some(_guard) = self.try_begin_rollback() else {
+            summary.busy = true;
+            return summary;
+        };
+
+        let now = Utc::now();
+        let backups_canon = match self.backups_dir.canonicalize() {
+            Ok(path) => path,
+            Err(error) => {
+                summary
+                    .errors
+                    .push(format!("backup dir unavailable: {error}"));
+                return summary;
+            }
+        };
+
+        let candidates: Vec<(String, String)> = {
+            let Ok(rollbacks) = self.rollbacks.lock() else {
+                summary
+                    .errors
+                    .push("rollback state lock failed".to_string());
+                return summary;
+            };
+            rollbacks
+                .iter()
+                .filter_map(|(id, action)| match action {
+                    RollbackAction::CleanupFiles { root, .. } => Some((id.clone(), root.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        for (id, root) in candidates {
+            let timestamp = self
+                .entry(&id)
+                .map(|entry| entry.timestamp)
+                .unwrap_or_default();
+            // An unreliable or recent date is always preserved.
+            if !is_expired(&timestamp, now, retention_days) {
+                summary.kept += 1;
+                continue;
+            }
+
+            let root_path = Path::new(&root);
+            if !root_path.is_dir() {
+                summary.kept += 1;
+                continue;
+            }
+            let root_canon = match root_path.canonicalize() {
+                Ok(path) => path,
+                Err(error) => {
+                    summary.errors.push(format!("{root}: {error}"));
+                    summary.kept += 1;
+                    continue;
+                }
+            };
+            if !root_canon.starts_with(&backups_canon) {
+                summary.errors.push(format!(
+                    "refusing to prune outside the quarantine folder: {root}"
+                ));
+                summary.kept += 1;
+                continue;
+            }
+
+            match std::fs::remove_dir_all(&root_canon) {
+                Ok(()) => {
+                    summary.pruned += 1;
+                    if let Ok(mut rollbacks) = self.rollbacks.lock() {
+                        rollbacks.remove(&id);
+                        let _ = write_json(&self.data_dir.join("rollbacks.json"), &*rollbacks);
+                    }
+                    let _ = self.mark_not_undoable(&id);
+                }
+                Err(error) => {
+                    summary
+                        .errors
+                        .push(format!("could not prune {root}: {error}"));
+                    summary.kept += 1;
+                }
+            }
+        }
+
+        summary
+    }
 }
 
 pub fn now() -> String {
@@ -531,5 +737,221 @@ mod tests {
         preferences.last_update_result = "something-else".to_string();
         let normalized = normalize_preferences(preferences).expect("unknown state is ignored");
         assert_eq!(normalized.last_update_result, "");
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("wincorex-{tag}-{}", uuid::Uuid::new_v4()))
+    }
+
+    #[test]
+    fn is_expired_uses_retention_window_and_parses_rfc3339() {
+        let now = DateTime::parse_from_rfc3339("2026-12-07T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        // Older than 7 days -> expired.
+        assert!(is_expired("2026-11-01T00:00:00Z", now, 7));
+        // Within the window -> kept.
+        assert!(!is_expired("2026-12-06T00:00:00Z", now, 7));
+        // Exactly at the boundary is still within the window (not less than).
+        assert!(!is_expired("2026-11-30T12:00:00Z", now, 7));
+    }
+
+    #[test]
+    fn is_expired_preserves_missing_and_unparseable_timestamps() {
+        let now = DateTime::parse_from_rfc3339("2026-12-07T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert!(!is_expired("", now, 7), "empty date must be preserved");
+        assert!(
+            !is_expired("not-a-date", now, 7),
+            "unparseable date must be preserved"
+        );
+        assert!(
+            !is_expired("   ", now, 7),
+            "whitespace date must be preserved"
+        );
+    }
+
+    #[test]
+    fn prune_expired_cleanup_backups_removes_only_expired() {
+        let base = temp_dir("retention");
+        let storage = Storage::test_instance(base.clone()).expect("storage");
+        let backups = base.join("backups");
+
+        let old_dir = backups.join("old-cleanup");
+        let recent_dir = backups.join("recent-cleanup");
+        std::fs::create_dir_all(&old_dir).expect("old dir");
+        std::fs::create_dir_all(&recent_dir).expect("recent dir");
+        std::fs::write(old_dir.join("a.txt"), b"old").expect("old file");
+        std::fs::write(recent_dir.join("b.txt"), b"recent").expect("recent file");
+        let unrelated = backups.join("keep-me.txt");
+        std::fs::write(&unrelated, b"keep").expect("unrelated file");
+
+        let mut old_entry = HistoryEntry::new("op.cleanup", "cleanup", "old", "safe");
+        old_entry.timestamp = "2020-01-01T00:00:00Z".to_string();
+        let old_id = old_entry.id.clone();
+        storage
+            .record(
+                old_entry,
+                Some(RollbackAction::CleanupFiles {
+                    root: old_dir.to_string_lossy().to_string(),
+                    count: 1,
+                }),
+            )
+            .expect("record old");
+
+        let recent_entry = HistoryEntry::new("op.cleanup", "cleanup", "recent", "safe");
+        let recent_id = recent_entry.id.clone();
+        storage
+            .record(
+                recent_entry,
+                Some(RollbackAction::CleanupFiles {
+                    root: recent_dir.to_string_lossy().to_string(),
+                    count: 1,
+                }),
+            )
+            .expect("record recent");
+
+        let summary = storage.prune_expired_cleanup_backups(7);
+        assert_eq!(summary.pruned, 1, "only the expired backup is pruned");
+        assert_eq!(summary.kept, 1, "the recent backup is kept");
+        assert!(summary.errors.is_empty(), "no errors: {:?}", summary.errors);
+
+        assert!(!old_dir.exists(), "expired backup must be removed");
+        assert!(recent_dir.exists(), "recent backup must remain");
+        assert!(
+            unrelated.exists(),
+            "non-cleanup files must never be touched"
+        );
+        assert!(
+            storage.rollback_for(&old_id).is_none(),
+            "old rollback record removed"
+        );
+        assert!(
+            storage.rollback_for(&recent_id).is_some(),
+            "recent rollback record kept"
+        );
+        assert!(
+            !storage.entry(&old_id).expect("old entry").undoable,
+            "old entry no longer undoable"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn prune_expired_preserves_missing_date_and_out_of_scope() {
+        let base = temp_dir("retention-meta");
+        let backups = base.join("backups");
+        std::fs::create_dir_all(&backups).expect("backups dir");
+
+        // Missing timestamp: written directly because `record` fills empty dates.
+        let no_date_dir = backups.join("no-date-cleanup");
+        std::fs::create_dir_all(&no_date_dir).expect("no-date dir");
+        std::fs::write(no_date_dir.join("a.txt"), b"x").expect("file");
+
+        // Out-of-scope root (outside backups): expired but must be preserved.
+        let outside_dir = base.join("outside-cleanup");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir");
+        std::fs::write(outside_dir.join("b.txt"), b"y").expect("file");
+
+        let history = vec![
+            HistoryEntry {
+                id: "no-date".to_string(),
+                timestamp: String::new(),
+                operation: "op.cleanup".to_string(),
+                category: "cleanup".to_string(),
+                description: "no date".to_string(),
+                risk: "safe".to_string(),
+                undoable: true,
+                undone: false,
+                details: Vec::new(),
+            },
+            HistoryEntry {
+                id: "outside".to_string(),
+                timestamp: "2020-01-01T00:00:00Z".to_string(),
+                operation: "op.cleanup".to_string(),
+                category: "cleanup".to_string(),
+                description: "outside".to_string(),
+                risk: "safe".to_string(),
+                undoable: true,
+                undone: false,
+                details: Vec::new(),
+            },
+        ];
+        write_json(&base.join("history.json"), &history).expect("write history");
+
+        let mut rollbacks: HashMap<String, RollbackAction> = HashMap::new();
+        rollbacks.insert(
+            "no-date".to_string(),
+            RollbackAction::CleanupFiles {
+                root: no_date_dir.to_string_lossy().to_string(),
+                count: 1,
+            },
+        );
+        rollbacks.insert(
+            "outside".to_string(),
+            RollbackAction::CleanupFiles {
+                root: outside_dir.to_string_lossy().to_string(),
+                count: 1,
+            },
+        );
+        write_json(&base.join("rollbacks.json"), &rollbacks).expect("write rollbacks");
+
+        let storage = Storage::test_instance(base.clone()).expect("storage");
+        let summary = storage.prune_expired_cleanup_backups(7);
+        assert_eq!(summary.pruned, 0, "nothing may be pruned here");
+        assert!(no_date_dir.exists(), "missing-date backup preserved");
+        assert!(outside_dir.exists(), "out-of-scope backup preserved");
+        assert!(
+            summary.errors.iter().any(|e| e.contains("outside")),
+            "out-of-scope attempt must be reported: {:?}",
+            summary.errors
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn prune_skips_while_rollback_in_progress() {
+        let base = temp_dir("retention-busy");
+        let storage = Storage::test_instance(base.clone()).expect("storage");
+        let backups = base.join("backups");
+
+        let old_dir = backups.join("old-cleanup");
+        std::fs::create_dir_all(&old_dir).expect("old dir");
+        std::fs::write(old_dir.join("a.txt"), b"x").expect("file");
+        let mut entry = HistoryEntry::new("op.cleanup", "cleanup", "old", "safe");
+        entry.timestamp = "2020-01-01T00:00:00Z".to_string();
+        storage
+            .record(
+                entry,
+                Some(RollbackAction::CleanupFiles {
+                    root: old_dir.to_string_lossy().to_string(),
+                    count: 1,
+                }),
+            )
+            .expect("record");
+
+        // Hold the rollback lock to simulate a restore in progress.
+        let guard = storage.begin_rollback().expect("acquire rollback lock");
+        let summary = storage.prune_expired_cleanup_backups(7);
+        assert!(
+            summary.busy,
+            "sweep must be skipped while a restore is running"
+        );
+        assert_eq!(summary.pruned, 0);
+        assert!(
+            old_dir.exists(),
+            "no deletion during an in-progress restore"
+        );
+
+        drop(guard);
+        let summary2 = storage.prune_expired_cleanup_backups(7);
+        assert!(!summary2.busy);
+        assert_eq!(summary2.pruned, 1);
+        assert!(!old_dir.exists());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

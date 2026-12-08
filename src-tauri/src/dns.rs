@@ -241,6 +241,9 @@ Clear-DnsClientCache
 }
 
 pub fn restore(storage: &Storage) -> ApiResult<(ToolResult, HistoryEntry)> {
+    // Share the rollback lock with the generic undo path so a manual DNS
+    // restore cannot interleave with `rollback_one`/`rollback_all`.
+    let _guard = storage.begin_rollback()?;
     let Some((entry, action)) = storage.latest_rollback("dns") else {
         return Err(ApiError::new(
             "no_backup",

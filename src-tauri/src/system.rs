@@ -1,7 +1,7 @@
 use crate::error::{ApiError, ApiResult};
 use crate::powershell::{run_script, wide};
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
 };
@@ -99,6 +99,27 @@ impl Default for SystemMonitor {
     }
 }
 
+/// The application version, read from `package.json` at compile time. This is
+/// the single source of truth shared with the frontend (Vite injects
+/// `__APP_VERSION__` from the same file) and the Tauri config (which references
+/// it by path). The Cargo.toml version is only a fallback.
+fn app_version() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            serde_json::from_str::<serde_json::Value>(include_str!("../../package.json"))
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("version")
+                        .and_then(|version| version.as_str())
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
+        })
+        .as_str()
+}
+
 impl SystemMonitor {
     /// Take one CPU sample so the first snapshot requested by the UI already
     /// has a meaningful delta instead of showing 0 %.
@@ -133,7 +154,7 @@ impl SystemMonitor {
             os_name,
             os_version,
             hostname: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows".to_string()),
-            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            app_version: app_version().to_string(),
             is_portable,
         })
     }
@@ -379,6 +400,28 @@ fn read_disks() -> Vec<DiskInfo> {
         });
     }
     disks
+}
+
+pub fn windows_build() -> u32 {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+        .and_then(|key| key.get_value::<String, _>("CurrentBuildNumber"))
+        .ok()
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .unwrap_or(0)
+}
+
+pub fn windows_edition() -> String {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+        .and_then(|key| key.get_value::<String, _>("EditionID"))
+        .unwrap_or_default()
 }
 
 fn os_details() -> (String, String) {
@@ -689,5 +732,24 @@ pub fn format_bytes(bytes: u64) -> String {
         format!("{value:.0} {}", UNITS[exponent])
     } else {
         format!("{value:.1} {}", UNITS[exponent])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_version_reads_package_json() {
+        // The version exposed to the UI must come from package.json, the single
+        // source of truth, not from Cargo.toml.
+        let package: serde_json::Value =
+            serde_json::from_str(include_str!("../../package.json")).expect("valid package.json");
+        let expected = package
+            .get("version")
+            .and_then(|value| value.as_str())
+            .expect("package.json version");
+        assert_eq!(app_version(), expected);
+        assert_eq!(app_version(), env!("CARGO_PKG_VERSION"));
     }
 }

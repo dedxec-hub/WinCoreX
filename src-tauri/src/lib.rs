@@ -1,14 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apps;
 mod cleanup;
 mod defender;
 mod dns;
+mod dpi;
 mod error;
 mod external;
 mod firewall;
 mod history;
 mod network;
+mod personalization;
 mod powershell;
+mod privacy;
 mod smart;
 mod startup;
 mod storage;
@@ -21,7 +25,7 @@ mod window;
 mod winget;
 
 use crate::error::{ApiError, ApiResult};
-use crate::storage::{AppPreferences, HistoryEntry, Storage};
+use crate::storage::{AppPreferences, HistoryEntry, Storage, DEFAULT_RETENTION_DAYS};
 use crate::system::{MemoryInfo, SystemInfo, SystemMonitor, SystemSnapshot};
 use crate::types::ToolResult;
 use std::sync::{Mutex, MutexGuard};
@@ -105,6 +109,19 @@ pub fn run() {
             let storage =
                 Storage::new(app.handle()).map_err(|error| std::io::Error::other(error.message))?;
             let preferences = storage.preferences();
+            // Best-effort quarantine retention: prune cleanup backups older than
+            // the window. Never fatal; failures are logged and the app keeps
+            // running.
+            let prune = storage.prune_expired_cleanup_backups(DEFAULT_RETENTION_DAYS);
+            if prune.pruned > 0 || !prune.errors.is_empty() || prune.busy {
+                eprintln!(
+                    "WinCore X cleanup retention: pruned={} kept={} busy={} errors={}",
+                    prune.pruned,
+                    prune.kept,
+                    prune.busy,
+                    prune.errors.len()
+                );
+            }
             app.manage(AppState {
                 storage,
                 monitor: SystemMonitor::default(),
@@ -150,6 +167,7 @@ pub fn run() {
             apply_smart_actions,
             get_cleanup_options,
             run_cleanup,
+            cleanup_dry_run,
             clean_memory,
             empty_working_sets,
             get_dns_info,
@@ -182,6 +200,33 @@ pub fn run() {
             get_services,
             control_service,
             set_service_startup,
+            get_dpi_status,
+            get_dpi_config,
+            save_dpi_config,
+            get_dpi_strategies,
+            get_dpi_lists,
+            save_dpi_lists,
+            get_dpi_logs,
+            clear_dpi_logs,
+            install_dpi_service,
+            remove_dpi_service,
+            start_dpi,
+            stop_dpi,
+            restart_dpi,
+            set_dpi_engine,
+            cleanup_dpi,
+            set_dpi_startup,
+            install_dpi_driver,
+            remove_dpi_driver,
+            check_dpi_connectivity,
+            run_dpi_blockcheck,
+            get_personalization,
+            set_personalization,
+            get_privacy,
+            set_privacy,
+            get_appx_inventory,
+            remove_appx,
+            open_store_for_package,
             relaunch_as_admin,
             get_updater_config,
             open_external_url,
@@ -284,12 +329,11 @@ fn get_cleanup_options() -> Vec<cleanup::CleanupOption> {
 fn run_cleanup(
     options: Vec<String>,
     backup: bool,
+    acknowledge_irreversible: bool,
     state: State<'_, AppState>,
 ) -> ApiResult<cleanup::CleanupResult> {
     let _guard = state.begin()?;
-    let _ = backup;
     let language = state.language();
-    let result = cleanup::perform(&options, &language)?;
     let risky = options.iter().any(|id| {
         id == "windows_update_cache" || id == "recycle_bin" || id == "delivery_optimization"
     });
@@ -298,15 +342,53 @@ fn run_cleanup(
         "cleanup",
         format!("Cleanup: {}", options.join(", ")),
         if risky { "attention" } else { "safe" },
-    )
-    .details(vec![
+    );
+    let history_id = entry.id.clone();
+    let backup_dir = if backup {
+        Some(
+            state
+                .storage
+                .backups_dir()
+                .join(format!("{history_id}-cleanup")),
+        )
+    } else {
+        None
+    };
+
+    let (result, rollback) = match cleanup::perform(
+        &options,
+        backup,
+        backup_dir.as_deref(),
+        &language,
+        acknowledge_irreversible,
+    ) {
+        Ok(value) => value,
+        Err(error) => {
+            // A failed backup must not leave quarantined files behind. Restore
+            // anything that was moved before returning the error.
+            if let Some(dir) = &backup_dir {
+                if let Some(parent) = dir.parent() {
+                    let _ = cleanup::restore_files(&dir.to_string_lossy(), parent);
+                }
+            }
+            return Err(error);
+        }
+    };
+
+    let entry = entry.details(vec![
         format!("options={}", options.join(",")),
         format!("freed_bytes={}", result.freed_bytes),
         format!("removed_files={}", result.removed_files),
         format!("skipped_files={}", result.skipped_files),
+        format!("backup={}", result.backup),
     ]);
-    state.storage.record(entry, None)?;
+    state.storage.record(entry, rollback)?;
     Ok(result)
+}
+
+#[tauri::command(async)]
+fn cleanup_dry_run(options: Vec<String>) -> ApiResult<cleanup::CleanupDryRun> {
+    cleanup::dry_run(&options)
 }
 
 #[tauri::command(async)]
@@ -729,6 +811,334 @@ fn set_service_startup(
     );
     state.storage.record(entry, None)?;
     Ok(result)
+}
+
+fn track_dpi<T>(
+    state: &State<'_, AppState>,
+    operation: &str,
+    result: ApiResult<T>,
+) -> ApiResult<T> {
+    if let Err(error) = &result {
+        dpi::log_failure(&state.storage, operation, error);
+    }
+    result
+}
+
+#[tauri::command(async)]
+fn get_dpi_status(app: tauri::AppHandle, state: State<'_, AppState>) -> ApiResult<dpi::DpiStatus> {
+    dpi::status(&app, &state.storage)
+}
+
+#[tauri::command(async)]
+fn get_dpi_config(state: State<'_, AppState>) -> dpi::DpiConfig {
+    dpi::load_config(&state.storage)
+}
+
+#[tauri::command(async)]
+fn save_dpi_config(
+    config: dpi::DpiConfig,
+    state: State<'_, AppState>,
+) -> ApiResult<dpi::DpiConfig> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "save_config",
+        dpi::save_config(&state.storage, config),
+    )
+}
+
+#[tauri::command(async)]
+fn get_dpi_strategies(state: State<'_, AppState>) -> Vec<dpi::DpiStrategy> {
+    dpi::strategies(&state.storage)
+}
+
+#[tauri::command(async)]
+fn get_dpi_lists(state: State<'_, AppState>) -> ApiResult<dpi::DpiLists> {
+    dpi::lists(&state.storage)
+}
+
+#[tauri::command(async)]
+fn save_dpi_lists(
+    hostlist: Vec<String>,
+    excludelist: Vec<String>,
+    state: State<'_, AppState>,
+) -> ApiResult<dpi::DpiLists> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "save_lists",
+        dpi::save_lists(&state.storage, hostlist, excludelist),
+    )
+}
+
+#[tauri::command(async)]
+fn get_dpi_logs(state: State<'_, AppState>) -> ApiResult<dpi::DpiLogs> {
+    dpi::logs(&state.storage)
+}
+
+#[tauri::command(async)]
+fn clear_dpi_logs(state: State<'_, AppState>) -> ApiResult<()> {
+    let _guard = state.begin()?;
+    dpi::clear_logs(&state.storage)
+}
+
+#[tauri::command(async)]
+fn install_dpi_service(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "install_service",
+        dpi::install_service(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn remove_dpi_service(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "remove_service",
+        dpi::remove_service(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn start_dpi(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    track_dpi(&state, "start", dpi::start(&app, &state.storage, consent))
+}
+
+#[tauri::command(async)]
+fn stop_dpi(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    track_dpi(&state, "stop", dpi::stop(&app, &state.storage, consent))
+}
+
+#[tauri::command(async)]
+fn restart_dpi(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "restart",
+        dpi::restart(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn set_dpi_engine(
+    engine: String,
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<dpi::DpiStatus> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "set_engine",
+        dpi::set_engine(&app, &state.storage, &engine, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn cleanup_dpi(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "cleanup",
+        dpi::cleanup(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn set_dpi_startup(
+    enabled: bool,
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "set_startup",
+        dpi::set_startup(&app, &state.storage, enabled, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn install_dpi_driver(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "install_driver",
+        dpi::install_driver(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn remove_dpi_driver(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "remove_driver",
+        dpi::remove_driver(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn check_dpi_connectivity(state: State<'_, AppState>) -> ApiResult<Vec<dpi::DpiCheck>> {
+    track_dpi(
+        &state,
+        "connectivity",
+        dpi::check_connectivity(&state.storage),
+    )
+}
+
+#[tauri::command(async)]
+fn run_dpi_blockcheck(
+    target: String,
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<Vec<dpi::DpiCheck>> {
+    let _guard = state.begin()?;
+    track_dpi(
+        &state,
+        "blockcheck",
+        dpi::blockcheck(&app, &state.storage, &target, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn get_personalization() -> ApiResult<personalization::PersonalizationState> {
+    personalization::state()
+}
+
+#[tauri::command(async)]
+fn set_personalization(
+    id: String,
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    let (result, rollback) = personalization::set(&id, enabled)?;
+    let risk = if id == "classic_context_menu" {
+        "attention"
+    } else {
+        "safe"
+    };
+    let entry = HistoryEntry::new(
+        "op.personalization",
+        "system",
+        format!("Personalization {id}: {enabled}"),
+        risk,
+    )
+    .details(vec![format!("setting={id}"), format!("enabled={enabled}")]);
+    state.storage.record(entry, rollback)?;
+    Ok(result)
+}
+
+#[tauri::command(async)]
+fn get_privacy() -> ApiResult<privacy::PrivacyState> {
+    privacy::state()
+}
+
+#[tauri::command(async)]
+fn set_privacy(id: String, enabled: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
+    let _guard = state.begin()?;
+    let (result, rollback) = privacy::set(&id, enabled)?;
+    let entry = HistoryEntry::new(
+        "op.privacy",
+        "security",
+        format!("Privacy {id}: {enabled}"),
+        privacy::risk_for(&id),
+    )
+    .details(vec![format!("setting={id}"), format!("enabled={enabled}")]);
+    state.storage.record(entry, rollback)?;
+    Ok(result)
+}
+
+#[tauri::command(async)]
+fn get_appx_inventory() -> ApiResult<apps::AppxInventory> {
+    apps::inventory()
+}
+
+#[tauri::command(async)]
+fn remove_appx(
+    targets: Vec<apps::AppxRemovalTarget>,
+    scope: String,
+    create_restore_point: bool,
+    state: State<'_, AppState>,
+) -> ApiResult<apps::AppxRemovalResult> {
+    let _guard = state.begin()?;
+    let result = apps::remove(&targets, &scope, create_restore_point)?;
+    for item in &result.items {
+        let risk = if result.scope == "user" {
+            "attention"
+        } else {
+            "critical"
+        };
+        let entry = HistoryEntry::new(
+            "op.appx_remove",
+            "system",
+            format!("Appx remove ({}): {}", result.scope, item.name),
+            risk,
+        )
+        .details(vec![
+            format!("scope={}", result.scope),
+            format!("package={}", item.package_full_name),
+            format!("family={}", item.package_family_name),
+            format!("success={}", item.success),
+            format!("verified={}", item.verified),
+            format!("restore={}", item.restore),
+            format!("restore_point_created={}", result.restore_point_created),
+            format!("restore_point_error={}", result.restore_point_error),
+            format!("error={}", item.error),
+        ]);
+        if let Err(error) = state.storage.record(entry, None) {
+            eprintln!(
+                "WinCore X app removal history could not be written: {}",
+                error.message
+            );
+        }
+    }
+    Ok(result)
+}
+
+#[tauri::command(async)]
+fn open_store_for_package(family_name: String) -> ApiResult<()> {
+    apps::open_store(&family_name)
 }
 
 #[tauri::command(async)]

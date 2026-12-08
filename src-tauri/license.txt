@@ -1,0 +1,38 @@
+================================================================
+WinCore X — Kurulum Onayı ve Risk Bilgilendirmesi
+WinCore X — Installation Consent and Risk Information
+================================================================
+
+[TÜRKÇE]
+WinCore X; Windows sistem ayarlarını, kayıt defterini, hizmetleri,
+güvenlik duvarını, DNS yapılandırmasını ve diğer sistem bileşenlerini
+değiştirebilen araçlar içerir.
+
+- Tüm değişiklikler yalnızca sizin açık seçiminiz ve onayınızla uygulanır.
+- Bazı işlemler (sistem dizinlerini temizleme, hizmet yönetimi, kayıt
+  defteri değişiklikleri) Yönetici (Admin) izni gerektirir ve UAC istemi
+  gösterir.
+- Önemli işlemlerden önce uygulama içi uyarı gösterilir; kalıcı
+  değişiklikler için yedekleme ve geri alma seçeneklerini değerlendirin.
+- WinCore X, Windows güvenlik ilkelerini veya kurcalama korumasını
+  (tamper protection) atlamaz.
+
+Kuruluma devam ederek bu bilgileri okuduğunuzu, anladığınızı ve kabul
+ettiğinizi onaylamış olursunuz. Onaylamazsanız kurulum başlamaz.
+
+[ENGLISH]
+WinCore X contains tools that can modify Windows system settings, the
+registry, services, the firewall, DNS configuration and other system
+components.
+
+- All changes are applied only with your explicit choice and consent.
+- Some operations (cleaning system directories, service management,
+  registry changes) require Administrator permission and show a UAC prompt.
+- Before important operations an in-app warning is shown; consider backup
+  and rollback options before permanent changes.
+- WinCore X does not bypass Windows security policies or tamper protection.
+
+By continuing the installation you confirm that you have read, understood
+and accepted this information. If you decline, the installation will not
+start.
+================================================================

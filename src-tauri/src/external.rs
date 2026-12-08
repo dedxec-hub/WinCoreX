@@ -1,12 +1,72 @@
 use crate::error::{ApiError, ApiResult};
 use crate::powershell::{open_path, quote_ps, run_script};
 use crate::types::ToolResult;
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-pub const WINUTIL_URL: &str =
-    "https://github.com/ChrisTitusTech/winutil/releases/latest/download/winutil.ps1";
+/// WinUtil is pinned to a specific upstream release instead of the mutable
+/// `latest` URL. The digest below was computed from the official release asset
+/// and is checked before anything is executed. When bumping WINUTIL_VERSION,
+/// download the matching asset and update WINUTIL_SHA256 as well; a mismatch
+/// fails closed and the script is never launched.
+const WINUTIL_VERSION: &str = "26.11.13";
+const WINUTIL_URL: &str =
+    "https://github.com/ChrisTitusTech/winutil/releases/download/26.11.13/winutil.ps1";
+const WINUTIL_SHA256: &str = "e9d05a59d564b4fbb61fcfa1a594504a0f81e8d27c787119e72a99b57ddbe66d";
+const WINUTIL_MIN_BYTES: u64 = 50_000;
+const WINUTIL_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const REVO_PACKAGE: &str = "RevoUninstaller.RevoUninstaller";
+
+fn is_sha256_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Refuse to download or execute anything unless the pinned URL and digest are
+/// present. This is a deliberate fail-closed check: removing the constants can
+/// never silently re-enable unverified execution.
+fn ensure_winutil_verification_configured() -> ApiResult<()> {
+    let pinned_url = WINUTIL_URL
+        .starts_with("https://github.com/ChrisTitusTech/winutil/releases/download/")
+        && WINUTIL_URL.contains(WINUTIL_VERSION)
+        && !WINUTIL_URL.contains("/latest/");
+    if !pinned_url || !is_sha256_hex(WINUTIL_SHA256) {
+        return Err(ApiError::new(
+            "verification_unavailable",
+            "WinUtil güvenlik doğrulaması yapılandırılmadığı için başlatılmadı. Sabitlenmiş sürüm ve SHA-256 değeri olmadan uzak betik çalıştırılmaz.",
+        ));
+    }
+    Ok(())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+
+    let mut output = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        let _ = write!(output, "{byte:02x}");
+    }
+    output
+}
+
+/// Returns the verified digest or a human-readable reason for the failure.
+fn verify_winutil_file(path: &Path) -> Result<String, String> {
+    let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
+    if metadata.len() < WINUTIL_MIN_BYTES {
+        return Err(format!("dosya çok küçük ({} bayt)", metadata.len()));
+    }
+    if metadata.len() > WINUTIL_MAX_BYTES {
+        return Err(format!("dosya beklenenden büyük ({} bayt)", metadata.len()));
+    }
+    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    let actual = sha256_hex(&bytes);
+    if !actual.eq_ignore_ascii_case(WINUTIL_SHA256) {
+        return Err(format!(
+            "SHA-256 uyuşmuyor (beklenen {WINUTIL_SHA256}, alınan {actual})"
+        ));
+    }
+    Ok(actual)
+}
 
 fn find_revo() -> Option<PathBuf> {
     let roots = [
@@ -110,41 +170,78 @@ $out
 }
 
 fn launch_winutil(data_dir: &Path) -> ApiResult<ToolResult> {
+    ensure_winutil_verification_configured()?;
+
     let tools_dir = data_dir.join("tools");
     std::fs::create_dir_all(&tools_dir).map_err(|error| ApiError::io(error.to_string()))?;
-    let script_path = tools_dir.join("winutil.ps1");
+    let script_path = tools_dir.join(format!("winutil-{WINUTIL_VERSION}.ps1"));
+    let download_path = tools_dir.join(format!("winutil-{WINUTIL_VERSION}.ps1.download"));
     let path_text = script_path.to_string_lossy().to_string();
 
     let started = Instant::now();
-    let script = format!(
-        r#"
+
+    // Reuse a previously verified copy without hitting the network, but verify
+    // it again on every launch so local tampering is detected too.
+    let mut verified = verify_winutil_file(&script_path);
+    if verified.is_err() {
+        let download_text = download_path.to_string_lossy().to_string();
+        let script = format!(
+            r#"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $target = {target}
 $uri = {uri}
+if (Test-Path -LiteralPath $target) {{ Remove-Item -LiteralPath $target -Force }}
 Invoke-WebRequest -Uri $uri -OutFile $target -UseBasicParsing -TimeoutSec 120
 $item = Get-Item -LiteralPath $target -ErrorAction Stop
-if ($item.Length -lt 50000) {{ throw 'İndirilen WinUtil betiği doğrulanamadı (dosya çok küçük).' }}
 [pscustomobject]@{{ path = $target; size = $item.Length }} | ConvertTo-Json -Compress
 "#,
-        target = quote_ps(&path_text),
-        uri = quote_ps(WINUTIL_URL)
-    );
-    let output = run_script(&script, false, 300)?;
-    if !script_path.is_file() {
-        return Err(
-            ApiError::new("download_failed", "WinUtil resmi kaynaktan indirilemedi.")
-                .with_detail(output),
+            target = quote_ps(&download_text),
+            uri = quote_ps(WINUTIL_URL)
         );
+        let output = run_script(&script, false, 300).inspect_err(|_| {
+            let _ = std::fs::remove_file(&download_path);
+        })?;
+        if !download_path.is_file() {
+            return Err(ApiError::new(
+                "download_failed",
+                format!("WinUtil {WINUTIL_VERSION} resmi kaynaktan indirilemedi."),
+            )
+            .with_detail(output));
+        }
+        match verify_winutil_file(&download_path) {
+            Ok(hash) => {
+                if script_path.exists() {
+                    let _ = std::fs::remove_file(&script_path);
+                }
+                std::fs::rename(&download_path, &script_path).map_err(|error| {
+                    let _ = std::fs::remove_file(&download_path);
+                    ApiError::io(format!("Doğrulanan WinUtil dosyası taşınamadı: {error}"))
+                })?;
+                verified = Ok(hash);
+            }
+            Err(reason) => {
+                let _ = std::fs::remove_file(&download_path);
+                return Err(ApiError::new(
+                    "hash_mismatch",
+                    "WinUtil indirildi ancak SHA-256 doğrulaması başarısız oldu. Betik güvenlik nedeniyle çalıştırılmadı.",
+                )
+                .with_detail(format!("{reason}; kaynak: {WINUTIL_URL}")));
+            }
+        }
     }
-    let size = std::fs::metadata(&script_path)
-        .map(|meta| meta.len())
-        .unwrap_or(0);
-    if size < 50_000 {
-        return Err(ApiError::new(
-            "download_failed",
-            "WinUtil indirmesi doğrulanamadı.",
-        ));
-    }
+
+    // Fail closed: never launch if verification did not produce a digest.
+    let hash = match verified {
+        Ok(hash) => hash,
+        Err(reason) => {
+            let _ = std::fs::remove_file(&download_path);
+            return Err(ApiError::new(
+                "hash_mismatch",
+                "WinUtil kimliği doğrulanamadığı için çalıştırılmadı.",
+            )
+            .with_detail(reason));
+        }
+    };
     let parameters = format!(
         "-NoLogo -NoProfile -ExecutionPolicy Bypass -File \"{}\"",
         path_text
@@ -153,9 +250,52 @@ if ($item.Length -lt 50000) {{ throw 'İndirilen WinUtil betiği doğrulanamadı
     Ok(ToolResult::ok(
         "op.external_tool",
         format!(
-            "WinUtil resmi GitHub sürümünden indirildi ({} bayt) ve başlatıldı.\n{}",
-            size, path_text
+            "WinUtil {WINUTIL_VERSION} indirildi, SHA-256 doğrulandı ({}...) ve başlatıldı.\n{}",
+            &hash[..12],
+            path_text
         ),
         started.elapsed().as_millis() as u64,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_matches_known_vector() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn winutil_configuration_is_pinned_and_verifiable() {
+        assert!(ensure_winutil_verification_configured().is_ok());
+        assert!(!WINUTIL_URL.contains("/latest/"));
+        assert!(WINUTIL_URL.contains(WINUTIL_VERSION));
+        assert!(is_sha256_hex(WINUTIL_SHA256));
+    }
+
+    #[test]
+    fn sha256_validation_rejects_untrusted_values() {
+        assert!(!is_sha256_hex(""));
+        assert!(!is_sha256_hex("abc"));
+        assert!(!is_sha256_hex(&"z".repeat(64)));
+        assert!(is_sha256_hex(&"a".repeat(64)));
+    }
+
+    #[test]
+    fn verification_rejects_file_with_wrong_hash() {
+        let path = std::env::temp_dir().join(format!(
+            "wincorex-winutil-verify-{}.ps1",
+            std::process::id()
+        ));
+        let bytes = vec![0u8; WINUTIL_MIN_BYTES as usize + 1];
+        std::fs::write(&path, bytes).expect("write temporary file");
+        let result = verify_winutil_file(&path);
+        let _ = std::fs::remove_file(&path);
+        assert!(result.is_err());
+    }
 }

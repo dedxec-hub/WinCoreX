@@ -11,7 +11,7 @@ import {
 import { normalizeError } from "../lib/api";
 import { useApp } from "../lib/app-context";
 import { useI18n, type Language } from "../lib/i18n";
-import { PROFILE_IDS } from "../lib/profiles";
+import { PROFILE_IDS, visiblePagesFor } from "../lib/profiles";
 import type { ProfileId } from "../lib/types";
 import { cn } from "../lib/utils";
 import { BrandMark } from "./Brand";
@@ -22,35 +22,6 @@ const profileIcons: Record<ProfileId, LucideIcon> = {
   personal: UserRound,
   game: Gamepad2,
   advanced: SlidersHorizontal,
-};
-
-const profileModules: Record<ProfileId, string[]> = {
-  personal: [
-    "nav.dashboard",
-    "nav.optimization",
-    "nav.memory",
-    "nav.security",
-    "nav.apps",
-    "nav.history",
-  ],
-  game: [
-    "nav.dashboard",
-    "nav.optimization",
-    "nav.memory",
-    "nav.tools",
-    "nav.apps",
-    "nav.history",
-  ],
-  advanced: [
-    "nav.dashboard",
-    "nav.optimization",
-    "nav.dns",
-    "nav.memory",
-    "nav.security",
-    "nav.apps",
-    "nav.tools",
-    "nav.history",
-  ],
 };
 
 export function ProfileOnboarding() {
@@ -113,7 +84,7 @@ export function ProfileOnboarding() {
             {PROFILE_IDS.map((id, index) => {
               const Icon = profileIcons[id];
               const active = selected === id;
-              const modules = profileModules[id];
+              const modules = visiblePagesFor(id).map((page) => `nav.${page}`);
               return (
                 <button
                   key={id}

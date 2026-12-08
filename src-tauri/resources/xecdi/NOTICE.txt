@@ -1,0 +1,51 @@
+XecDPI third-party notices
+==========================
+
+WinCore X XecDPI bundles unmodified binaries from the official GoodbyeDPI
+0.2.2 release and the official zapret-win-bundle (Zapret2). The desktop
+"Zapret Windows Turkiye" application and other third-party repacks are not
+used.
+
+Zapret2 (winws2)
+----------------
+Project: https://github.com/bol-van/zapret2
+Bundle: https://github.com/bol-van/zapret-win-bundle
+Version: 1.0.8
+License: MIT
+License text: zapret/LICENSE-zapret2.txt
+Files: zapret/winws2.exe, zapret/lua/*.lua
+
+GoodbyeDPI
+----------
+Project: https://github.com/ValdikSS/GoodbyeDPI
+Release: https://github.com/ValdikSS/GoodbyeDPI/releases/tag/0.2.2
+Source: https://github.com/ValdikSS/GoodbyeDPI/tree/0.2.2
+License: Apache License 2.0
+License text: licenses/LICENSE-goodbyedpi.txt
+Upstream release archive SHA-256:
+331AC6C1D22BA5A0A217F3F27D0D823051869CAFC8B8EF7F2002FA2ACCEBC74E
+
+WinDivert
+---------
+Project: https://github.com/basil00/Divert
+Source: https://github.com/basil00/Divert
+License: GNU Lesser General Public License v3.0 or GNU General Public
+License v2.0 (at your option), as supplied by the upstream project.
+License text: licenses/LICENSE-windivert.txt
+The bundled WinDivert.dll and WinDivert64.sys files are unmodified upstream
+binaries distributed inside the official GoodbyeDPI release and the official
+zapret-win-bundle (WinDivert 2.2.2).
+
+Cygwin runtime
+--------------
+Project: https://cygwin.com/
+License: GNU Lesser General Public License v3.0
+License text: zapret/LICENSE-cygwin-lgpl-3.0.txt
+File: zapret/cygwin1.dll (minimal runtime from the official zapret-win-bundle)
+
+Other bundled notices
+--------------------
+licenses/LICENSE-getline.txt
+licenses/LICENSE-uthash.txt
+
+No upstream source code or binary has been modified by WinCore X.

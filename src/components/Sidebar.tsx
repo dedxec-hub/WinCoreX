@@ -1,14 +1,18 @@
+import { useState } from "react";
 import {
   Activity,
-  AppWindow,
+  ChevronDown,
   Clock3,
   Cpu,
   Gamepad2,
   Gauge,
   Globe2,
   HardDrive,
+  LockKeyhole,
   MemoryStick,
+  Network,
   Package,
+  Palette,
   Settings,
   Shield,
   SlidersHorizontal,
@@ -20,7 +24,8 @@ import {
 import { cn, formatUptime } from "../lib/utils";
 import { useApp } from "../lib/app-context";
 import { useI18n } from "../lib/i18n";
-import { isPageAllowed } from "../lib/profiles";
+import { isPageAllowed, resolveProfileSection, visibleSections } from "../lib/profiles";
+import { APP_VERSION_LABEL } from "../lib/version";
 import type { ProfileId } from "../lib/types";
 import { BrandMark } from "./Brand";
 
@@ -33,13 +38,52 @@ const profileIcons: Record<ProfileId, LucideIcon> = {
 export type PageId =
   | "dashboard"
   | "optimization"
+  | "personalization"
+  | "privacy"
   | "dns"
+  | "xecdi"
   | "memory"
   | "security"
   | "apps"
   | "tools"
   | "history"
   | "settings";
+
+export interface NavSection {
+  id: string;
+  labelKey: string;
+}
+
+export const PAGE_SECTIONS: Partial<Record<PageId, NavSection[]>> = {
+  optimization: [
+    { id: "clean", labelKey: "opt.tab.clean" },
+    { id: "gaming", labelKey: "opt.tab.gaming" },
+    { id: "network", labelKey: "opt.tab.network" },
+  ],
+  security: [
+    { id: "firewall", labelKey: "security.tab.firewall" },
+    { id: "defender", labelKey: "security.tab.defender" },
+  ],
+  tools: [
+    { id: "repair", labelKey: "tools.tab.repair" },
+    { id: "startup", labelKey: "tools.startup" },
+    { id: "services", labelKey: "tools.services" },
+  ],
+  history: [
+    { id: "all", labelKey: "history.filter.all" },
+    { id: "undoable", labelKey: "history.filter.undoable" },
+    { id: "system", labelKey: "history.filter.system" },
+    { id: "security", labelKey: "history.filter.security" },
+    { id: "cleanup", labelKey: "history.filter.cleanup" },
+    { id: "network", labelKey: "history.filter.network" },
+    { id: "xecdi", labelKey: "history.filter.xecdi" },
+  ],
+  xecdi: [{ id: "control", labelKey: "xecdi.section.control" }],
+};
+
+export function defaultPageSection(page: PageId): string {
+  return PAGE_SECTIONS[page]?.[0]?.id ?? "";
+}
 
 interface NavItem {
   id: PageId;
@@ -53,15 +97,18 @@ const groups: { labelKey: string; items: NavItem[] }[] = [
     items: [
       { id: "dashboard", icon: Gauge, labelKey: "nav.dashboard" },
       { id: "optimization", icon: Sparkles, labelKey: "nav.optimization" },
+      { id: "personalization", icon: Palette, labelKey: "nav.personalization" },
       { id: "dns", icon: Globe2, labelKey: "nav.dns" },
+      { id: "xecdi", icon: Network, labelKey: "nav.xecdi" },
       { id: "memory", icon: MemoryStick, labelKey: "nav.memory" },
       { id: "security", icon: Shield, labelKey: "nav.security" },
+      { id: "privacy", icon: LockKeyhole, labelKey: "nav.privacy" },
+      { id: "apps", icon: Package, labelKey: "nav.apps" },
     ],
   },
   {
     labelKey: "nav.group.maintain",
     items: [
-      { id: "apps", icon: Package, labelKey: "nav.apps" },
       { id: "tools", icon: Wrench, labelKey: "nav.tools" },
       { id: "history", icon: Clock3, labelKey: "nav.history" },
     ],
@@ -74,13 +121,18 @@ const groups: { labelKey: string; items: NavItem[] }[] = [
 
 export function Sidebar({
   activePage,
+  activeSections,
   onNavigate,
+  onSectionSelect,
 }: {
   activePage: PageId;
+  activeSections: Partial<Record<PageId, string>>;
   onNavigate: (page: PageId) => void;
+  onSectionSelect: (page: PageId, section: string) => void;
 }) {
   const { t, language } = useI18n();
   const { snapshot, isAdmin, preferences } = useApp();
+  const [expanded, setExpanded] = useState<Partial<Record<PageId, boolean>>>({});
   const profile = preferences.profile;
   const profileIcon = profile ? profileIcons[profile] : null;
   const ProfileIcon = profileIcon;
@@ -112,17 +164,90 @@ export function Sidebar({
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const Icon = item.icon;
+                const sections = visibleSections(
+                  profile,
+                  item.id,
+                  PAGE_SECTIONS[item.id] ?? [],
+                );
+                const hasSections = sections.length > 0;
+                const isOpen =
+                  hasSections && (expanded[item.id] ?? activePage === item.id);
+                const currentSection = resolveProfileSection(
+                  profile,
+                  item.id,
+                  sections,
+                  activeSections[item.id] ?? defaultPageSection(item.id),
+                );
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="nav-item"
-                    data-active={activePage === item.id}
-                    onClick={() => onNavigate(item.id)}
-                  >
-                    <Icon size={15} strokeWidth={1.9} />
-                    <span>{t(item.labelKey)}</span>
-                  </button>
+                  <div key={item.id} className="nav-block">
+                    <div className="nav-parent">
+                      <button
+                        type="button"
+                        className="nav-item"
+                        data-active={activePage === item.id}
+                        onClick={() => {
+                          onNavigate(item.id);
+                          if (hasSections) {
+                            setExpanded((previous) => ({
+                              ...previous,
+                              [item.id]: true,
+                            }));
+                          }
+                        }}
+                      >
+                        <Icon size={15} strokeWidth={1.9} />
+                        <span className="min-w-0 flex-1 truncate">
+                          {t(item.labelKey)}
+                        </span>
+                      </button>
+                      {hasSections && (
+                        <button
+                          type="button"
+                          className="nav-expand"
+                          aria-label={t("nav.toggleSections")}
+                          aria-expanded={isOpen}
+                          onClick={() =>
+                            setExpanded((previous) => ({
+                              ...previous,
+                              [item.id]: !isOpen,
+                            }))
+                          }
+                        >
+                          <ChevronDown
+                            size={13}
+                            className={cn("nav-chevron", isOpen && "open")}
+                          />
+                        </button>
+                      )}
+                    </div>
+                    {hasSections && isOpen && (
+                      <div className="nav-submenu">
+                        {sections.map((section) => {
+                          const selected =
+                            activePage === item.id &&
+                            currentSection === section.id;
+                          return (
+                            <button
+                              key={section.id}
+                              type="button"
+                              className="nav-subitem"
+                              data-active={selected}
+                              aria-current={selected ? "page" : undefined}
+                              onClick={() => {
+                                onNavigate(item.id);
+                                onSectionSelect(item.id, section.id);
+                              }}
+                            >
+                              <span className="nav-subitem-dot" />
+                              <span className="truncate">
+                                {t(section.labelKey)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -203,7 +328,7 @@ export function Sidebar({
             <BrandMark size={20} />
             <div>
               <div className="text-[9.5px] font-semibold text-[var(--text-soft)]">
-                WinCore X 1.0.0
+                WinCore X {APP_VERSION_LABEL}
               </div>
               <div className="flex items-center gap-1 text-[8.5px] text-[var(--faint)]">
                 <span className="status-dot !h-1 !w-1 !shadow-none" />

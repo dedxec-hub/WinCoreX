@@ -1,0 +1,25 @@
+{
+  "engine": "GoodbyeDPI",
+  "version": "0.2.2",
+  "source": "https://github.com/ValdikSS/GoodbyeDPI/releases/tag/0.2.2",
+  "archive_sha256": "331AC6C1D22BA5A0A217F3F27D0D823051869CAFC8B8EF7F2002FA2ACCEBC74E",
+  "license": "Apache-2.0",
+  "attribution": "GoodbyeDPI by ValdikSS; WinDivert by basil00",
+  "components": [
+    {
+      "file": "goodbyedpi.exe",
+      "license": "Apache-2.0",
+      "license_file": "licenses/LICENSE-goodbyedpi.txt"
+    },
+    {
+      "file": "WinDivert.dll",
+      "license": "LGPL-3.0 or GPL-2.0",
+      "license_file": "licenses/LICENSE-windivert.txt"
+    },
+    {
+      "file": "WinDivert64.sys",
+      "license": "LGPL-3.0 or GPL-2.0",
+      "license_file": "licenses/LICENSE-windivert.txt"
+    }
+  ]
+}

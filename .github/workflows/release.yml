@@ -52,7 +52,7 @@ jobs:
           }
           Write-Host "Releasing WinCore X $version as $env:RELEASE_TAG"
 
-      - name: Build and publish signed updater release
+      - name: Build signed updater release draft
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,12 +66,33 @@ jobs:
 
             The installed build uses the signed Tauri updater. Download the
             portable ZIP below if you use the portable edition.
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           args: "--bundles nsis"
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           uploadUpdaterSignatures: true
+
+      - name: Verify signed updater archive
+        shell: pwsh
+        run: |
+          $bundleDir = "src-tauri/target/release/bundle/nsis"
+          $archives = @(Get-ChildItem -LiteralPath $bundleDir -File -Filter "*.nsis.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending)
+          if ($archives.Count -eq 0) {
+            throw "Signed updater archive not found in $bundleDir"
+          }
+          $archive = $archives[0]
+          $signature = "$($archive.FullName).sig"
+          if (-not (Test-Path -LiteralPath $signature)) {
+            throw "Updater signature not found: $signature"
+          }
+          node scripts/verify-updater-signature.mjs `
+            --config src-tauri/tauri.conf.json `
+            --archive $archive.FullName `
+            --signature $signature
+          if ($LASTEXITCODE -ne 0) {
+            throw "Updater signature verification failed (exit $LASTEXITCODE)"
+          }
 
       - name: Build portable ZIP
         run: npm run package:portable
@@ -88,18 +109,54 @@ jobs:
           }
           gh release upload $env:RELEASE_TAG $asset --clobber
 
-      - name: Verify published updater manifest
+      - name: Generate portable ZIP SHA256
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          $asset = "release/WinCoreX-$version-portable.zip"
+          $checksum = Get-FileHash -LiteralPath $asset -Algorithm SHA256
+          $checksumFile = "release/WinCoreX-$version-portable.zip.sha256"
+          "$($checksum.Hash)  $($checksum.FileName)" | Out-File -FilePath $checksumFile -Encoding utf8NoBOM
+          gh release upload $env:RELEASE_TAG $checksumFile --clobber
+          Write-Host "Portable ZIP SHA256: $($checksum.Hash)"
+          Write-Host "Checksum file: $checksumFile"
+
+      - name: Verify updater manifest and signature
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
           New-Item -ItemType Directory -Path verify -Force | Out-Null
-          gh release download $env:RELEASE_TAG --pattern latest.json --dir verify
+          gh release download $env:RELEASE_TAG --pattern latest.json --dir verify --clobber
           node scripts/verify-updater-manifest.mjs verify/latest.json $version
+          $bundleDir = "src-tauri/target/release/bundle/nsis"
+          $archives = @(Get-ChildItem -LiteralPath $bundleDir -File -Filter "*.nsis.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending)
+          if ($archives.Count -eq 0) {
+            throw "Signed updater archive not found in $bundleDir"
+          }
+          $archive = $archives[0]
+          $signature = "$($archive.FullName).sig"
+          if (-not (Test-Path -LiteralPath $signature)) {
+            throw "Updater signature not found: $signature"
+          }
+          node scripts/verify-updater-signature.mjs `
+            --config src-tauri/tauri.conf.json `
+            --archive $archive.FullName `
+            --signature $signature `
+            --manifest verify/latest.json
+          if ($LASTEXITCODE -ne 0) {
+            throw "Updater manifest signature verification failed (exit $LASTEXITCODE)"
+          }
 
       - name: Release summary
         shell: pwsh
         run: |
-          Write-Host "Release $env:RELEASE_TAG published with signed NSIS updater artifacts and portable ZIP."
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          $asset = "release/WinCoreX-$version-portable.zip"
+          $checksum = Get-FileHash -LiteralPath $asset -Algorithm SHA256
+          Write-Host "Draft release $env:RELEASE_TAG created with signed NSIS updater artifacts and portable ZIP. Publish it manually after verification."
+          Write-Host "Portable ZIP SHA256: $($checksum.Hash)"
           Write-Host "Updater endpoint: https://github.com/dedxec-hub/WinCoreX/releases/latest/download/latest.json"
