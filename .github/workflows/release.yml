@@ -69,9 +69,65 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: "--bundles nsis"
-          uploadUpdaterJson: true
+          uploadUpdaterJson: false
           updaterJsonPreferNsis: true
           uploadUpdaterSignatures: true
+
+      - name: Create and sign NSIS updater zip
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $bundleDir = "src-tauri/target/release/bundle/nsis"
+          $exe = Get-ChildItem -LiteralPath $bundleDir -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $exe) { throw "NSIS installer not found in $bundleDir" }
+          $zip = "$($exe.FullName).nsis.zip"
+          Compress-Archive -LiteralPath $exe.FullName -DestinationPath $zip -CompressionLevel Optimal
+          & npx tauri signer sign $zip
+
+      - name: Upload NSIS updater artifacts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          $bundleDir = "src-tauri/target/release/bundle/nsis"
+          $zip = Get-ChildItem -LiteralPath $bundleDir -Filter "*.nsis.zip" | Select-Object -First 1
+          $sig = Get-ChildItem -LiteralPath $bundleDir -Filter "*.nsis.zip.sig" | Select-Object -First 1
+          if (-not $zip) { throw "NSIS updater zip not found" }
+          if (-not $sig) { throw "NSIS updater zip signature not found" }
+          gh release upload $env:RELEASE_TAG $zip.FullName --clobber
+          gh release upload $env:RELEASE_TAG $sig.FullName --clobber
+
+      - name: Generate latest.json manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          $bundleDir = "src-tauri/target/release/bundle/nsis"
+          $zip = Get-ChildItem -LiteralPath $bundleDir -Filter "*.nsis.zip" | Select-Object -First 1
+          $sig = Get-Content -Raw -LiteralPath "$($zip.FullName).sig"
+          $zipUrl = "https://github.com/dedxec-hub/WinCoreX/releases/download/$env:RELEASE_TAG/$($zip.Name)"
+          $manifest = @{
+            version = $version
+            pub_date = (Get-Date).ToUniversalTime().ToString('o')
+            platforms = @{
+              'windows-x86_64' = @{
+                url = $zipUrl
+                signature = $sig.Trim()
+              }
+            }
+          } | ConvertTo-Json -Depth 10
+          $manifest | Set-Content -LiteralPath "latest.json" -Encoding UTF8
+
+      - name: Upload latest.json manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload $env:RELEASE_TAG latest.json --clobber
 
       - name: Verify signed updater archive
         shell: pwsh

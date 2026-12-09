@@ -65,21 +65,47 @@ if (
 ) {
   fail("missing or too-short updater signature");
 }
-if (typeof platform.url !== "string") {
+if (typeof platform.url !== "string" || !platform.url.trim()) {
   fail("missing update URL");
 }
-if (!platform.url.startsWith("https://")) {
+
+let parsedUrl;
+try {
+  parsedUrl = new URL(platform.url);
+} catch {
+  fail(`update URL is not valid: ${platform.url}`);
+}
+
+if (parsedUrl.protocol !== "https:") {
   fail(`update URL must use HTTPS: ${platform.url}`);
 }
-if (!platform.url.endsWith(".zip")) {
-  fail(`update URL must point at an NSIS updater archive: ${platform.url}`);
+
+const host = parsedUrl.hostname;
+if (host !== "github.com" && host !== "api.github.com") {
+  fail(`update URL uses an unexpected domain: ${host}`);
 }
-if (
-  !platform.url.includes(
-    "github.com/dedxec-hub/WinCoreX/releases/",
-  )
-) {
-  fail(`update URL does not belong to the WinCoreX repository: ${platform.url}`);
+
+const pathname = parsedUrl.pathname;
+
+if (host === "github.com") {
+  // Browser download URL:
+  // https://github.com/dedxec-hub/WinCoreX/releases/download/v0.78.38/... .nsis.zip
+  if (!pathname.includes("/dedxec-hub/WinCoreX/releases/")) {
+    fail(`update URL does not belong to the WinCoreX repository: ${platform.url}`);
+  }
+  if (!pathname.endsWith(".zip")) {
+    fail(`update URL must point at an NSIS updater archive (.zip): ${platform.url}`);
+  }
+} else {
+  // GitHub API asset URL:
+  // https://api.github.com/repos/dedxec-hub/WinCoreX/releases/assets/{id}
+  if (!pathname.startsWith("/repos/dedxec-hub/WinCoreX/releases/assets/")) {
+    fail(`update URL does not belong to the WinCoreX repository: ${platform.url}`);
+  }
+  const assetId = pathname.split("/").pop();
+  if (!/^\d+$/.test(assetId)) {
+    fail(`update URL has an invalid asset ID: ${assetId}`);
+  }
 }
 
 console.log(

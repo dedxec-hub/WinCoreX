@@ -102,6 +102,60 @@ function decodeBase64(value, label) {
   return decoded;
 }
 
+// Tauri CLI 2.13.0+ writes the .sig file as Base64 of the 4-line Minisign text.
+// Returns null when the value is not valid canonical Base64 (no throw / no exit).
+function safeDecodeBase64(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const compact = value.replace(/\s+/g, "");
+  if (!compact || !/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
+    return null;
+  }
+  try {
+    const decoded = Buffer.from(compact, "base64");
+    if (decoded.length === 0) {
+      return null;
+    }
+    const canonical = decoded.toString("base64").replace(/=+$/, "");
+    if (canonical !== compact.replace(/=+$/, "")) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function readSignatureFile(path, label) {
+  let raw;
+  try {
+    raw = readFile(path, label);
+  } catch (error) {
+    fail(`could not read ${label} ${path}: ${error.message}`);
+  }
+
+  const text = raw.toString("utf8").replace(/^\uFEFF/, "");
+
+  // Plain-text Minisign format: 4 lines beginning with "untrusted comment:".
+  if (text.trimStart().startsWith("untrusted comment:")) {
+    return parseSignature(text, label);
+  }
+
+  // Tauri CLI 2.13.0+: Base64(4-line Minisign text).
+  const decoded = safeDecodeBase64(text.trim());
+  if (decoded) {
+    const decodedText = decoded.toString("utf8").replace(/^\uFEFF/, "");
+    if (decodedText.trimStart().startsWith("untrusted comment:")) {
+      return parseSignature(decodedText, label);
+    }
+  }
+
+  fail(
+    `${label} is not a valid Minisign signature file (plain text or Base64 encoded)`,
+  );
+}
+
 function readJson(path, label) {
   try {
     return JSON.parse(
@@ -312,10 +366,7 @@ function main() {
   const archive = readFile(options.archive, "updater archive");
 
   const fileSignature = options.signature
-    ? parseSignature(
-        readFile(options.signature, "signature file").toString("utf8"),
-        "signature file",
-      )
+    ? readSignatureFile(options.signature, "signature file")
     : null;
 
   const manifestSignature = options.manifest
