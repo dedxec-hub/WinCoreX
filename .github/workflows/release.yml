@@ -88,15 +88,27 @@ jobs:
           }
           gh release upload $env:RELEASE_TAG $asset --clobber
 
+      - name: Normalize published updater manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Path verify -Force | Out-Null
+          gh release download $env:RELEASE_TAG --pattern latest.json --dir verify --clobber
+          node scripts/normalize-updater-manifest.mjs --manifest verify/latest.json --tag $env:RELEASE_TAG --version $version --upload
+
       - name: Verify published updater manifest
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
           New-Item -ItemType Directory -Path verify -Force | Out-Null
-          gh release download $env:RELEASE_TAG --pattern latest.json --dir verify
-          node scripts/verify-updater-manifest.mjs verify/latest.json $version
+          gh release download $env:RELEASE_TAG --pattern latest.json --dir verify --clobber
+          node scripts/verify-updater-manifest.mjs --manifest verify/latest.json --version $version --remote $env:RELEASE_TAG
 
       - name: Release summary
         shell: pwsh
