@@ -34,7 +34,7 @@ use crate::types::ToolResult;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, State, WindowEvent,
+    Emitter, Manager, State, WindowEvent,
 };
 
 pub struct AppState {
@@ -49,10 +49,134 @@ impl AppState {
     }
 }
 
+fn tray_clean_label(language: &str) -> &'static str {
+    if language.eq_ignore_ascii_case("en") {
+        "Clean Memory"
+    } else {
+        "Belleği Temizle"
+    }
+}
+
+/// Handle to the tray "clean memory" entry so its label can follow the
+/// active UI language without rebuilding the whole tray menu.
+struct TrayMenuState {
+    clean_memory: std::sync::Mutex<Option<MenuItem<tauri::Wry>>>,
+}
+
+impl TrayMenuState {
+    fn new() -> Self {
+        Self {
+            clean_memory: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn set_language(&self, language: &str) {
+        if let Ok(slot) = self.clean_memory.lock() {
+            if let Some(item) = slot.as_ref() {
+                let _ = item.set_text(tray_clean_label(language));
+            }
+        }
+    }
+}
+
+/// Background RAM cleanup fired from the tray menu. Runs off the UI thread,
+/// never shows or focuses the main window, and reports the result through a
+/// native notification.
+fn run_tray_clean_memory(app: &tauri::AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let english = state.language().eq_ignore_ascii_case("en");
+
+    let operation =
+        match state
+            .operations
+            .begin(&["memory:working_sets"], "RAM temizleniyor", true)
+        {
+            Ok(operation) => operation,
+            Err(_) => {
+                let body = if english {
+                    "Another operation is running. Try again in a moment."
+                } else {
+                    "Başka bir işlem sürüyor. Birazdan tekrar deneyin."
+                };
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title("WinCore X")
+                    .body(body)
+                    .show();
+                return;
+            }
+        };
+
+    let before_free = system::memory_info().map(|info| info.free).unwrap_or(0);
+    let result = system::clean_memory();
+    // Release the operation lock before notifying so the window can start work.
+    drop(operation);
+
+    match result {
+        Ok((memory, trimmed)) => {
+            let freed = memory.free.saturating_sub(before_free);
+            let freed_mb = freed as f64 / (1024.0 * 1024.0);
+            let body = if english {
+                format!("{freed_mb:.0} MB RAM freed · {trimmed} processes trimmed")
+            } else {
+                format!("{freed_mb:.0} MB RAM boşaltıldı · {trimmed} işlem temizlendi")
+            };
+            let entry = HistoryEntry::new(
+                "op.memory_clean",
+                "system",
+                format!("Working sets trimmed ({trimmed} processes)"),
+                "safe",
+            )
+            .details(vec![
+                format!("trimmed_processes={trimmed}"),
+                format!("free_bytes={}", memory.free),
+                "source=tray".to_string(),
+            ]);
+            let _ = state.storage.record(entry, None);
+            let _ = app.emit("memory-cleaned", &memory);
+            let _ = app
+                .notification()
+                .builder()
+                .title("WinCore X")
+                .body(body)
+                .show();
+        }
+        Err(error) => {
+            let body = if english {
+                format!("Memory cleanup failed: {}", error.message)
+            } else {
+                format!("Bellek temizliği başarısız: {}", error.message)
+            };
+            let _ = app
+                .notification()
+                .builder()
+                .title("WinCore X")
+                .body(body)
+                .show();
+        }
+    }
+}
+
 fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let language = app
+        .try_state::<AppState>()
+        .map(|state| state.language())
+        .unwrap_or_else(|| "tr".to_string());
     let show = MenuItem::with_id(app, "show", "WinCore X", true, None::<&str>)?;
+    let clean_memory =
+        MenuItem::with_id(app, "clean_memory", tray_clean_label(&language), true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &clean_memory, &quit])?;
+    if let Some(tray_state) = app.try_state::<TrayMenuState>() {
+        if let Ok(mut slot) = tray_state.clean_memory.lock() {
+            *slot = Some(clean_memory);
+        }
+    }
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -64,6 +188,11 @@ fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> 
                     let _ = window.unminimize();
                     let _ = window.set_focus();
                 }
+            }
+            "clean_memory" => {
+                // Keep the tray responsive: trim working sets on a worker thread.
+                let handle = app.clone();
+                std::thread::spawn(move || run_tray_clean_memory(&handle));
             }
             "quit" => {
                 app.exit(0);
@@ -102,6 +231,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let storage =
@@ -125,6 +255,7 @@ pub fn run() {
                 monitor: SystemMonitor::default(),
                 operations: operations::OperationManager::default(),
             });
+            app.manage(TrayMenuState::new());
             if let Some(state) = app.try_state::<AppState>() {
                 state.monitor.prime();
             }
@@ -277,6 +408,9 @@ fn save_preferences(
             .begin(&["storage:preferences"], "Ayarlar kaydediliyor", false)?;
     let saved = state.storage.save_preferences(preferences)?;
     let _ = window.set_always_on_top(saved.always_on_top);
+    if let Some(tray_state) = window.app_handle().try_state::<TrayMenuState>() {
+        tray_state.set_language(&saved.language);
+    }
     Ok(saved)
 }
 
