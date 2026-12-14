@@ -1,6 +1,6 @@
 [package]
 name = "wincorex"
-version = "0.78.38"
+version = "0.78.43"
 description = "WinCore X - Windows system control center"
 authors = ["WinCore X"]
 edition = "2021"
@@ -13,6 +13,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [[bin]]
 name = "WinCoreX"
 path = "src/main.rs"
+
+[features]
+# Production asset embedding. `tauri build` already injects `tauri/custom-protocol`;
+# this alias keeps a direct `cargo build --release --features custom-protocol`
+# byte-identical in behavior so a release build can never silently fall back to
+# the dev URL (http://localhost:1420) with no embedded frontend.
+custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

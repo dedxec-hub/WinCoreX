@@ -1,20 +1,17 @@
 # Dependencies
 node_modules/
 
-# Build outputs
+# Frontend build output
 dist/
-src-tauri/target/
-release/
-
-# TypeScript build info
 *.tsbuildinfo
-vite.config.js
-vite.config.d.ts
 
-# Tauri generated schemas
-src-tauri/gen/
+# Rust build output
+src-tauri/target/
+target/
 
 # Packaged release artifacts
+release/
+*.exe
 *.msi
 *.nsis.zip
 *.sig
@@ -22,30 +19,18 @@ src-tauri/gen/
 
 # Local environment and signing material
 .env
-*.env.local
-*.env.*.local
 .env.*
 *.key
 *.pem
 *.p12
 *.pfx
 
-# Logs
+# Logs and temporary files
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# OS generated files
+*.tmp
 .DS_Store
 Thumbs.db
 
-# IDE
+# Editor / IDE
 .vscode/
 .idea/
-*.swp
-*.swo
-*~
-
-# Tauri
-src-tauri/tauri-*.db

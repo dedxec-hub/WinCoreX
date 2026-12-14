@@ -90,20 +90,19 @@ export function DashboardPage({
   const hasAnyQuickAction = showQuickClean || showQuickMemory || showQuickDns || showQuickHistory;
 
   useEffect(() => {
-    if (!showRecent) {
-      setHistory([]);
-      return;
+    if (showRecent) {
+      let active = true;
+      api
+        .history()
+        .then((items) => {
+          if (active) setHistory(items.slice(0, 4));
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
     }
-    let active = true;
-    api
-      .history()
-      .then((items) => {
-        if (active) setHistory(items.slice(0, 4));
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
+    // When !showRecent: preserve history state; do NOT clear it.
   }, [showRecent]);
 
   const ramPercent = snapshot ? percentage(snapshot.ram_used, snapshot.ram_total) : 0;
@@ -801,7 +800,7 @@ export function DashboardPage({
           </div>
         </Card>
 
-        {showRecent && (
+        {showRecent ? (
           <Card className="col-span-5">
             <CardHeader
               title={t("dashboard.recent")}
@@ -846,6 +845,12 @@ export function DashboardPage({
               </div>
             )}
           </Card>
+        ) : (
+          <div className="col-span-5 text-center py-8">
+            <InlineNotice tone="info">
+              <div>{t("dashboard.recentUnavailable")}</div>
+            </InlineNotice>
+          </div>
         )}
       </div>
     </div>

@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 import { I18nProvider, useI18n } from "./lib/i18n";
+import { api, normalizeError } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app-context";
 import { isPageAllowed, resolveProfileSection } from "./lib/profiles";
-import { ToastProvider } from "./components/ToastProvider";
+import { ToastProvider, useToast } from "./components/ToastProvider";
 import { ConfirmProvider } from "./components/ConfirmProvider";
 import { UpdaterProvider } from "./lib/updater-context";
 import { UpdateNotice } from "./components/UpdateNotice";
@@ -12,6 +13,7 @@ import { TitleBar } from "./components/TitleBar";
 import { ProfileOnboarding } from "./components/ProfileOnboarding";
 import { ProfileRestricted } from "./components/ProfileRestricted";
 import { Button } from "./components/ui";
+import type { ActiveOperation } from "./lib/types";
 
 // Route-based code-splitting: each page is loaded on demand so the initial
 // bundle only contains the shell and the default page.
@@ -67,6 +69,7 @@ function PageLoader() {
 
 function Shell() {
   const { t } = useI18n();
+  const toast = useToast();
   const {
     loading,
     backendError,
@@ -77,8 +80,40 @@ function Shell() {
   } = useApp();
   const [page, setPage] = useState<PageId>("dashboard");
   const [sections, setSections] = useState<Partial<Record<PageId, string>>>({});
+  const [activeOperations, setActiveOperations] = useState<ActiveOperation[]>([]);
+  const operationPollInFlight = useRef(false);
   const profile = preferences.profile;
   const previousProfile = useRef(profile);
+
+  useEffect(() => {
+    let mounted = true;
+    const refreshOperations = async () => {
+      if (operationPollInFlight.current) return;
+      operationPollInFlight.current = true;
+      try {
+        const next = await api.activeOperations();
+        if (mounted) setActiveOperations(next);
+      } catch {
+        if (mounted) setActiveOperations([]);
+      } finally {
+        operationPollInFlight.current = false;
+      }
+    };
+    void refreshOperations();
+    const timer = window.setInterval(() => void refreshOperations(), 400);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const cancelActiveOperation = async (operation: ActiveOperation) => {
+    try {
+      await api.cancelOperation(operation.id);
+    } catch (error) {
+      toast.error(t("error.prefix"), normalizeError(error).message);
+    }
+  };
 
   useEffect(() => {
     if (snapshot && !document.documentElement.dataset.theme) {
@@ -245,6 +280,37 @@ function Shell() {
           )}
         </main>
       </div>
+      {activeOperations.length > 0 && (
+        <section
+          aria-live="polite"
+          aria-label={t("operations.active")}
+          className="fixed bottom-4 right-4 z-[80] max-h-[45vh] w-[min(420px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--panel)] p-3 shadow-2xl"
+        >
+          <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold text-[var(--text)]">
+            <LoaderCircle size={13} className="spinner !border-[var(--border)] !border-t-[var(--accent)]" />
+            {t("operations.active")} ({activeOperations.length})
+          </div>
+          <div className="space-y-2">
+            {activeOperations.map((operation) => (
+              <div key={operation.id} className="rounded-lg border border-[var(--border)] px-2.5 py-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[11px] text-[var(--text)]">{operation.label}</span>
+                  {operation.cancellable && (
+                    <Button size="sm" variant="secondary" disabled={operation.cancellation_requested} onClick={() => void cancelActiveOperation(operation)}>
+                      {operation.cancellation_requested ? t("operations.cancelPending") : t("operations.cancel")}
+                    </Button>
+                  )}
+                </div>
+                {operation.progress !== null && (
+                  <div className="mt-2 h-1 overflow-hidden rounded bg-[var(--border)]">
+                    <div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${operation.progress}%` }} />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

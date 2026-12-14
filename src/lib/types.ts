@@ -1,5 +1,14 @@
 export type RiskLevel = "safe" | "attention" | "critical";
 
+export interface ActiveOperation {
+  id: string;
+  label: string;
+  resources: string[];
+  progress: number | null;
+  cancellable: boolean;
+  cancellation_requested: boolean;
+}
+
 export interface DiskInfo {
   name: string;
   mount: string;

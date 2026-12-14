@@ -222,25 +222,7 @@ pub fn apply(
                 .iter()
                 .map(|value| value.to_string())
                 .collect::<Vec<_>>();
-            let entry = HistoryEntry::new(
-                "op.cleanup",
-                "cleanup",
-                format!("Smart cleanup: {id}"),
-                "safe",
-            );
-            let history_id = entry.id.clone();
-            let backup_dir = if backup {
-                Some(storage.backups_dir().join(format!("{history_id}-cleanup")))
-            } else {
-                None
-            };
-            let (result, rollback) = cleanup::perform(
-                &option_strings,
-                backup,
-                backup_dir.as_deref(),
-                language,
-                false,
-            )?;
+            let result = cleanup::perform(&option_strings, language)?;
             total_freed = total_freed.saturating_add(result.freed_bytes);
             total_removed = total_removed.saturating_add(result.removed_files);
             output.push(format!(
@@ -252,13 +234,18 @@ pub fn apply(
                     result.summary.clone()
                 }
             ));
-            let entry = entry.details(vec![
+            let entry = HistoryEntry::new(
+                "op.cleanup",
+                "cleanup",
+                format!("Smart cleanup: {id}"),
+                "safe",
+            )
+            .details(vec![
                 format!("options={}", options.join(",")),
                 format!("freed_bytes={}", result.freed_bytes),
                 format!("removed_files={}", result.removed_files),
-                format!("backup={}", result.backup),
             ]);
-            storage.record(entry, rollback)?;
+            storage.record(entry, None)?;
         } else if id == "memory_pressure" {
             let (memory, trimmed) = crate::system::clean_memory()?;
             output.push(format!(

@@ -536,6 +536,9 @@ const dictionary: Record<string, Entry> = {
   "titlebar.restore": { tr: "Geri yükle", en: "Restore" },
   "titlebar.close": { tr: "Kapat", en: "Close" },
   "common.cancel": { tr: "Vazgeç", en: "Cancel" },
+  "operations.active": { tr: "Devam eden işlemler", en: "Active operations" },
+  "operations.cancel": { tr: "İptal et", en: "Cancel" },
+  "operations.cancelPending": { tr: "İptal ediliyor…", en: "Cancelling…" },
   "common.confirm": { tr: "Onayla", en: "Confirm" },
   "common.continue": { tr: "Devam Et", en: "Continue" },
   "common.close": { tr: "Kapat", en: "Close" },
@@ -1613,6 +1616,10 @@ const dictionary: Record<string, Entry> = {
   "xecdi.hostlistDesc": {
     tr: "Her satıra bir alan adı. Hostlist modunda kullanılır; alt alan adları da eşleşir.",
     en: "One domain per line. Used in hostlist mode; subdomains also match.",
+  },
+  "xecdi.emptyGoodbyeHostlist": {
+    tr: "GoodbyeDPI hostlist modu için etkin alan adı yok. Hostlist'e geçerli bir alan adı ekleyip kaydedin veya filtreyi Tümü olarak değiştirin.",
+    en: "GoodbyeDPI hostlist mode has no effective domains. Add and save a valid domain, or change the filter to All.",
   },
   "xecdi.excludelistDesc": {
     tr: "Hostlist'ten çıkarılacak alan adları. Etkin liste oluşturulurken uygulanır.",

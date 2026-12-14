@@ -177,7 +177,8 @@ export function XecDpiPage({ section }: { section: string }) {
       setCustomText(nextConfig.custom_args.join(" "));
       setLogs(nextLogs);
     } catch (error) {
-      toast.error(t("error.prefix"), normalizeError(error).message);
+      const normalized = normalizeError(error);
+      toast.error(t("error.prefix"), normalized.detail || normalized.message || t("common.error"));
     } finally {
       setLoading(false);
     }
@@ -376,6 +377,10 @@ export function XecDpiPage({ section }: { section: string }) {
       toast.error(t("error.prefix"), t("xecdi.engineUnavailable"));
       return;
     }
+    if (config.engine === "goodbyedpi" && config.filter === "hostlist" && (lists?.effective_count ?? 0) === 0) {
+      toast.error(t("error.prefix"), t("xecdi.emptyGoodbyeHostlist"));
+      return;
+    }
     void runConfirmed(
       "start",
       t("xecdi.start"),
@@ -388,6 +393,11 @@ export function XecDpiPage({ section }: { section: string }) {
   const activeEngine = status?.active_engine || config.engine;
   const activeStrategy = status?.active_strategy || config.strategy_id;
   const activeFilter = status?.active_filter || config.filter;
+  const emptyGoodbyeHostlist =
+    config.engine === "goodbyedpi" &&
+    config.filter === "hostlist" &&
+    config.strategy_id !== "discord" &&
+    (lists?.effective_count ?? 0) === 0;
 
   const summary = useMemo(() => {
     if (!status?.running) return "";
@@ -553,6 +563,13 @@ export function XecDpiPage({ section }: { section: string }) {
               <p className="mt-1.5 max-w-[560px] text-[11.5px] leading-relaxed text-[var(--muted)]">
                 {stateDescription}
               </p>
+              {!status.running && emptyGoodbyeHostlist && (
+                <div className="mt-4 max-w-[560px] text-left">
+                  <InlineNotice tone="warning" icon={<AlertTriangle size={14} />} title={t("xecdi.emptyGoodbyeHostlist")}>
+                    {lists?.hostlist_path ?? ""}
+                  </InlineNotice>
+                </div>
+              )}
 
               <div className="mt-6 flex items-center gap-3">
                 <Button
@@ -561,7 +578,7 @@ export function XecDpiPage({ section }: { section: string }) {
                   className="min-w-[220px] !h-12 text-[13px]"
                   icon={status.running ? <Square size={16} /> : <Play size={16} />}
                   loading={busy === "start" || busy === "stop"}
-                  disabled={busy !== null || (!status.running && !status.engine_available)}
+                  disabled={busy !== null || (!status.running && (!status.engine_available || emptyGoodbyeHostlist))}
                   onClick={startStop}
                 >
                   {status.running ? t("xecdi.stop") : t("xecdi.start")}

@@ -256,13 +256,11 @@ export function InlineNotice({
   tone = "info",
   icon,
   title,
-  action,
   children,
 }: {
   tone?: "info" | "warning" | "danger" | "success";
   icon?: ReactNode;
   title?: string;
-  action?: ReactNode;
   children: ReactNode;
 }) {
   const toneClasses = {
@@ -286,7 +284,6 @@ export function InlineNotice({
         {title && <div className="mb-0.5 font-semibold">{title}</div>}
         <div className="text-[var(--text-soft)]">{children}</div>
       </div>
-      {action && <div className="ml-auto flex flex-none items-center">{action}</div>}
     </div>
   );
 }

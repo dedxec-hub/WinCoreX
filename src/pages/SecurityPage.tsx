@@ -56,6 +56,29 @@ export function SecurityPage({ section }: { section: string }) {
   const [loadingFirewall, setLoadingFirewall] = useState(true);
   const [loadingDefender, setLoadingDefender] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+
+  // Known backend busy ID patterns (must match the values setBusy() assigns in
+  // each operation handler below). These are the exact identifiers the backend
+  // uses for its OperationManager resource tracking.
+  // - fw-${profile}: setFirewall          (profile: "personal"|"game"|"advanced")
+  // - fw-reset:                         resetFirewall
+  // - rule-${name}:                     addFirewallRule / removeFirewallRule
+  // - def-${feature}:                   setDefender         (feature: "realtime"|"cloud"|"samples")
+  // - def-reset:                        resetDefender
+  // - scan-${type}:                     runDefenderScan   (type: "quick"|"full")
+
+  // Precise busy-state checks using exact / documented prefix patterns.
+  // Using exact equality where the full ID is known, and documented prefix
+  // patterns for cases where the full string varies by profile/feature name.
+  const firewallBusy =
+    busy === "fw-reset" ||
+    busy?.startsWith("rule-") ||
+    // fw-${profile} covers fw-personal, fw-game, fw-advanced
+    (busy?.startsWith("fw-") && busy !== "fw-reset");
+
+  const defenderConfigBusy = Boolean(busy?.startsWith("def-"));
+
+  const defenderScanBusy = Boolean(busy?.startsWith("scan-"));
   const [ruleForm, setRuleForm] = useState({
     name: "",
     direction: "in" as "in" | "out",
@@ -74,7 +97,7 @@ export function SecurityPage({ section }: { section: string }) {
       setFirewall(status);
       setRules(ruleList);
     } catch (error) {
-      toast.error(t("error.prefix"), normalizeError(error).message);
+      toast.error(t("error.prefix"), normalizeError(error).message || t("common.error"));
     } finally {
       setLoadingFirewall(false);
     }
@@ -379,7 +402,7 @@ export function SecurityPage({ section }: { section: string }) {
                       <Toggle
                         label={label as string}
                         checked={Boolean(enabled)}
-                        disabled={busy !== null}
+                        disabled={firewallBusy}
                         onChange={(value) =>
                           void setProfile(profile as string, value)
                         }
@@ -392,6 +415,7 @@ export function SecurityPage({ section }: { section: string }) {
                       variant="danger"
                       icon={<RotateCcw size={12} />}
                       loading={busy === "fw-reset"}
+                      disabled={firewallBusy}
                       onClick={() => void resetFirewall()}
                     >
                       {t("firewall.reset")}
@@ -502,6 +526,7 @@ export function SecurityPage({ section }: { section: string }) {
                 className="mt-3 w-full"
                 icon={<Plus size={14} />}
                 loading={busy === "rule-add"}
+                disabled={firewallBusy}
                 onClick={() => void addRule()}
               >
                 {t("firewall.addRule")}
@@ -569,7 +594,7 @@ export function SecurityPage({ section }: { section: string }) {
                               className="grid h-7 w-7 place-items-center rounded-[6px] text-[var(--muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
                               onClick={() => void removeRule(rule.name)}
                               aria-label={t("firewall.remove")}
-                              disabled={busy !== null}
+                              disabled={firewallBusy}
                             >
                               <Trash2 size={13} />
                             </button>
@@ -615,7 +640,7 @@ export function SecurityPage({ section }: { section: string }) {
                       title={t("defender.realtime")}
                       description={t("defender.impact")}
                       enabled={defender.realtime}
-                      busy={busy === "def-realtime"}
+                      busy={defenderConfigBusy}
                       onChange={(value) =>
                         void setDefenderFeature("realtime", value)
                       }
@@ -625,7 +650,7 @@ export function SecurityPage({ section }: { section: string }) {
                       title={t("defender.cloud")}
                       description={t("defender.impact")}
                       enabled={defender.cloud}
-                      busy={busy === "def-cloud"}
+                      busy={defenderConfigBusy}
                       onChange={(value) =>
                         void setDefenderFeature("cloud", value)
                       }
@@ -635,7 +660,7 @@ export function SecurityPage({ section }: { section: string }) {
                       title={t("defender.samples")}
                       description={t("defender.impact")}
                       enabled={defender.sample_submission}
-                      busy={busy === "def-samples"}
+                      busy={defenderConfigBusy}
                       onChange={(value) =>
                         void setDefenderFeature("samples", value)
                       }
@@ -700,6 +725,7 @@ export function SecurityPage({ section }: { section: string }) {
                   className="w-full"
                   icon={<ScanLine size={14} />}
                   loading={busy === "scan-quick"}
+                  disabled={defenderScanBusy}
                   onClick={() => void scan("quick")}
                 >
                   {t("defender.quickScan")}
@@ -709,6 +735,7 @@ export function SecurityPage({ section }: { section: string }) {
                   className="w-full"
                   icon={<ScanLine size={14} />}
                   loading={busy === "scan-full"}
+                  disabled={defenderScanBusy}
                   onClick={() => void scan("full")}
                 >
                   {t("defender.fullScan")}
@@ -735,6 +762,7 @@ export function SecurityPage({ section }: { section: string }) {
                   className="w-full"
                   icon={<RefreshCcw size={14} />}
                   loading={busy === "def-reset"}
+                  disabled={defenderConfigBusy}
                   onClick={() => void resetDefender()}
                 >
                   {t("common.restore")}

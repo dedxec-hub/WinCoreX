@@ -51,12 +51,11 @@ const toolMeta: Record<
   update: { icon: <RefreshCcw size={17} />, risk: "safe" },
 };
 
-export function ToolsPage({ section }: { section: string }) {
+export function ToolsPage() {
   const { t } = useI18n();
   const { confirm } = useConfirm();
   const toast = useToast();
-  const tab: Tab =
-    section === "startup" || section === "services" ? section : "repair";
+  const [tab, setTab] = useState<Tab>("repair");
   const [running, setRunning] = useState<ToolId | null>(null);
   const [result, setResult] = useState<ToolResult | null>(null);
   const [startup, setStartup] = useState<StartupItem[]>([]);
@@ -228,6 +227,37 @@ export function ToolsPage({ section }: { section: string }) {
         eyebrow={t("nav.tools")}
         title={t("tools.title")}
         description={t("tools.subtitle")}
+        action={
+          <div className="flex items-center gap-1 rounded-[9px] border border-[var(--border)] bg-[var(--panel)] p-1">
+            <button
+              type="button"
+              className="tab"
+              data-active={tab === "repair"}
+              onClick={() => setTab("repair")}
+            >
+              <TerminalSquare size={13} />
+              {t("nav.tools")}
+            </button>
+            <button
+              type="button"
+              className="tab"
+              data-active={tab === "startup"}
+              onClick={() => setTab("startup")}
+            >
+              <ListTree size={13} />
+              {t("tools.startup")}
+            </button>
+            <button
+              type="button"
+              className="tab"
+              data-active={tab === "services"}
+              onClick={() => setTab("services")}
+            >
+              <Cpu size={13} />
+              {t("tools.services")}
+            </button>
+          </div>
+        }
       />
 
       {tab === "repair" && (
