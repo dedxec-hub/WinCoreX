@@ -2,15 +2,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ManifestError,
+  ZIP_LOCAL_HEADER_LENGTH,
   assetFileName,
   assertDownloadUrlTag,
+  assertStoredZipEntry,
   candidateAssetNames,
+  checkStoredZipArchive,
   fetchReleaseAssets,
   headWithRetry,
   matchAssetName,
   normalizeManifest,
   parseJsonText,
   parseReleaseAssetNames,
+  parseZipLocalHeader,
   rewriteAssetName,
   validateManifest,
 } from "../lib/updater-assets.mjs";
@@ -429,4 +433,106 @@ test("fetchReleaseAssets explains 404, 403 and unreadable payloads", async () =>
 
 test("fetchReleaseAssets requires a tag", async () => {
   await assert.rejects(() => fetchReleaseAssets({}), /release tag is required/);
+});
+
+// ------------------------------------------------------- Stored zip header
+
+/** Builds a zip local file header with the given compression method. */
+function zipHeader(method, { payloadSize = 1234, nameLength = 31 } = {}) {
+  const header = Buffer.alloc(ZIP_LOCAL_HEADER_LENGTH);
+  header.writeUInt32LE(0x04034b50, 0);
+  header.writeUInt16LE(20, 4);
+  header.writeUInt16LE(0, 6);
+  header.writeUInt16LE(method, 8);
+  header.writeUInt32LE(payloadSize, 18);
+  header.writeUInt32LE(payloadSize, 22);
+  header.writeUInt16LE(nameLength, 26);
+  return new Uint8Array(header);
+}
+
+function fakeBinaryFetch(status, bytes) {
+  const calls = [];
+  const impl = async (url, init) => {
+    calls.push({ url, init });
+    return {
+      status,
+      ok: status >= 200 && status < 300,
+      arrayBuffer: async () => bytes,
+    };
+  };
+  impl.calls = calls;
+  return impl;
+}
+
+test("parseZipLocalHeader reads the method field at offset 8", () => {
+  assert.equal(parseZipLocalHeader(zipHeader(0)).method, 0);
+  assert.equal(parseZipLocalHeader(zipHeader(8)).method, 8);
+  assert.equal(parseZipLocalHeader(zipHeader(0)).compressedSize, 1234);
+  assert.equal(parseZipLocalHeader(zipHeader(0, { nameLength: 31 })).nameLength, 31);
+});
+
+test("parseZipLocalHeader fails closed on short or non-zip data", () => {
+  assert.throws(
+    () => parseZipLocalHeader(new Uint8Array(12)),
+    /too short for a zip local header/,
+  );
+  const notZip = zipHeader(0);
+  notZip[0] = 0x00;
+  assert.throws(
+    () => parseZipLocalHeader(notZip),
+    /does not start with a zip local file header/,
+  );
+});
+
+test("assertStoredZipEntry accepts method 0 and rejects Deflate", () => {
+  assert.equal(assertStoredZipEntry(zipHeader(0)).method, 0);
+  assert.throws(
+    () => assertStoredZipEntry(zipHeader(8), "release archive"),
+    /release archive uses zip compression method 8; the Tauri updater only accepts Stored \(method 0\)/,
+  );
+});
+
+test("checkStoredZipArchive accepts a published Stored archive", async () => {
+  const fetchImpl = fakeBinaryFetch(206, zipHeader(0));
+  const result = await checkStoredZipArchive(URL_DOTTED, { fetchImpl });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.status, 206);
+  assert.equal(result.method, 0);
+  assert.equal(fetchImpl.calls[0].url, URL_DOTTED);
+  // Only the header is requested, never the whole archive.
+  assert.equal(fetchImpl.calls[0].init.headers.Range, "bytes=0-29");
+});
+
+test("checkStoredZipArchive rejects the Deflate archive that broke the updater", async () => {
+  const result = await checkStoredZipArchive(URL_DOTTED, {
+    fetchImpl: fakeBinaryFetch(206, zipHeader(8)),
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.method, 8);
+  assert.match(result.message, /compression method 8/);
+  assert.match(result.message, /Stored \(method 0\)/);
+});
+
+test("checkStoredZipArchive reports download and payload failures", async () => {
+  const missing = await checkStoredZipArchive(URL_DOTTED, {
+    fetchImpl: fakeBinaryFetch(404, new Uint8Array()),
+  });
+  assert.equal(missing.ok, false);
+  assert.match(missing.message, /HTTP 404/);
+
+  const broken = await checkStoredZipArchive(URL_DOTTED, {
+    fetchImpl: fakeBinaryFetch(200, new Uint8Array(4)),
+  });
+  assert.equal(broken.ok, false);
+  assert.match(broken.message, /too short for a zip local header/);
+
+  const offline = await checkStoredZipArchive(URL_DOTTED, {
+    fetchImpl: async () => {
+      throw new Error("ECONNRESET");
+    },
+  });
+  assert.equal(offline.ok, false);
+  assert.match(offline.message, /request failed: ECONNRESET/);
 });

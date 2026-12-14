@@ -192,3 +192,45 @@ test("--head validates the numeric options", () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /--head-attempts must be a positive integer/);
 });
+
+// --------------------------------------------------- local archive gate
+
+/** Writes a 30-byte zip local file header with the given compression method. */
+function archiveFixture(method) {
+  counter += 1;
+  const directory = mkdtempSync(join(workRoot, `archive-${counter}-`));
+  const path = join(directory, `WinCore.X_0.78.38_x64-setup.exe.nsis.zip`);
+  const header = Buffer.alloc(30);
+  header.writeUInt32LE(0x04034b50, 0);
+  header.writeUInt16LE(20, 4);
+  header.writeUInt16LE(method, 8);
+  header.writeUInt32LE(4096, 18);
+  header.writeUInt32LE(4096, 22);
+  header.writeUInt16LE(12, 26);
+  writeFileSync(path, header);
+  return path;
+}
+
+test("--archive accepts a Stored archive", () => {
+  const archivePath = archiveFixture(0);
+  const result = run(["--archive", archivePath]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Archive OK: .* uses zip compression method 0 \(Stored\)/);
+});
+
+test("--archive rejects the Deflate archive that broke the updater", () => {
+  const archivePath = archiveFixture(8);
+  const result = run(["--archive", archivePath]);
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /compression method 8/);
+  assert.match(result.stderr, /only accepts Stored \(method 0\)/);
+});
+
+test("--archive reports a missing file clearly", () => {
+  const result = run(["--archive", join(workRoot, "no-such-archive.nsis.zip")]);
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /could not read archive/);
+});

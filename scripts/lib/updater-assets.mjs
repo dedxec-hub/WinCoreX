@@ -604,3 +604,133 @@ export async function fetchReleaseAssets(options) {
     `could not read release ${tag} from ${repo} after ${attempts} attempt(s) (${detail})`,
   );
 }
+
+/**
+ * Size of a zip local file header: the fixed fields only, excluding the
+ * variable-length name and extra fields.
+ */
+export const ZIP_LOCAL_HEADER_LENGTH = 30;
+
+const ZIP_LOCAL_SIGNATURE = 0x04034b50;
+const ZIP_METHOD_STORE = 0;
+
+/**
+ * Parses the fixed part of a zip local file header.
+ *
+ * Tauri v2's Windows updater decodes the NSIS updater archive with a reader that
+ * only supports Stored entries; a Deflate archive aborts the update with
+ * `i/o error: compression method not supported: 8`. The method field lives at
+ * offsets 8-9 (little endian) of the local file header, so two bytes are enough
+ * to fail closed before an update is ever offered.
+ *
+ * @param {Uint8Array} buffer At least the first 30 bytes of the archive.
+ * @returns {{ method: number, flags: number, compressedSize: number, nameLength: number }}
+ */
+export function parseZipLocalHeader(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer ?? []);
+  if (bytes.length < ZIP_LOCAL_HEADER_LENGTH) {
+    throw new ManifestError(
+      `archive is too short for a zip local header: ${bytes.length} byte(s), expected at least ${ZIP_LOCAL_HEADER_LENGTH}`,
+    );
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const signature = view.getUint32(0, true);
+  if (signature !== ZIP_LOCAL_SIGNATURE) {
+    throw new ManifestError(
+      `archive does not start with a zip local file header (signature 0x${signature.toString(16).padStart(8, "0")})`,
+    );
+  }
+  return {
+    method: view.getUint16(8, true),
+    flags: view.getUint16(6, true),
+    compressedSize: view.getUint32(18, true),
+    nameLength: view.getUint16(26, true),
+  };
+}
+
+/**
+ * Throws unless a zip local file header uses Stored (method 0) compression.
+ *
+ * @param {Uint8Array} buffer At least the first 30 bytes of the archive.
+ * @param {string} [label] Human readable archive name for error messages.
+ * @returns {{ method: number, flags: number, compressedSize: number, nameLength: number }}
+ */
+export function assertStoredZipEntry(buffer, label = "updater archive") {
+  const header = parseZipLocalHeader(buffer);
+  if (header.method !== ZIP_METHOD_STORE) {
+    throw new ManifestError(
+      `${label} uses zip compression method ${header.method}; the Tauri updater only accepts Stored (method 0) entries`,
+    );
+  }
+  return header;
+}
+
+/**
+ * Downloads the first 30 bytes of a published archive and asserts the entry is
+ * Stored (method 0). Failures are returned rather than thrown so the CLI owns
+ * the exit path, matching `headWithRetry`.
+ *
+ * @param {string} url
+ * @param {{ fetchImpl?: typeof fetch, timeoutMs?: number }} [options]
+ * @returns {Promise<{ ok: boolean, status: number, method: number | null, message?: string }>}
+ */
+export async function checkStoredZipArchive(url, options = {}) {
+  const { fetchImpl = globalThis.fetch, timeoutMs = HEAD_TIMEOUT_MS } = options;
+
+  if (typeof fetchImpl !== "function") {
+    throw new ManifestError("no fetch implementation is available for the archive check");
+  }
+
+  let status = 0;
+  let bytes;
+  try {
+    const response = await fetchImpl(url, {
+      method: "GET",
+      redirect: "follow",
+      headers: {
+        "User-Agent": USER_AGENT,
+        Range: `bytes=0-${ZIP_LOCAL_HEADER_LENGTH - 1}`,
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    status = response.status;
+    if (status !== 200 && status !== 206) {
+      return {
+        ok: false,
+        status,
+        method: null,
+        message: `could not read the updater archive header: HTTP ${status} for ${url}`,
+      };
+    }
+    const body = new Uint8Array(await response.arrayBuffer());
+    bytes = body.subarray(0, ZIP_LOCAL_HEADER_LENGTH);
+  } catch (cause) {
+    const detail = cause && cause.message ? cause.message : String(cause);
+    return {
+      ok: false,
+      status,
+      method: null,
+      message: `could not read the updater archive header: request failed: ${detail}`,
+    };
+  }
+
+  let header;
+  try {
+    header = parseZipLocalHeader(bytes);
+  } catch (error) {
+    return { ok: false, status, method: null, message: error.message };
+  }
+
+  if (header.method !== ZIP_METHOD_STORE) {
+    return {
+      ok: false,
+      status,
+      method: header.method,
+      message:
+        `updater archive uses zip compression method ${header.method}; ` +
+        "the Tauri updater only accepts Stored (method 0) entries",
+    };
+  }
+
+  return { ok: true, status, method: header.method };
+}

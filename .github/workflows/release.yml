@@ -73,6 +73,23 @@ jobs:
           updaterJsonPreferNsis: true
           uploadUpdaterSignatures: true
 
+      - name: Verify updater archive uses Stored (method 0)
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          # Tauri names the archive after productName, so the file name contains a space.
+          $archive = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.nsis.zip" -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -like "*$version*" } |
+            Select-Object -First 1
+          if (-not $archive) {
+            throw "Updater archive not found for version $version under src-tauri/target/release/bundle/nsis."
+          }
+          Write-Host "Checking $($archive.FullName)"
+          # Tauri v2's Windows updater only decodes Stored (method 0) entries; a
+          # Deflate archive fails at update time with
+          # "i/o error: compression method not supported: 8".
+          node scripts/verify-updater-manifest.mjs --archive $archive.FullName
+
       - name: Build portable ZIP
         run: npm run package:portable
 

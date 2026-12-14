@@ -30,7 +30,9 @@ import {
   DEFAULT_REPO,
   ManifestError,
   assertDownloadUrlTag,
+  assertStoredZipEntry,
   assetFileName,
+  checkStoredZipArchive,
   fetchReleaseAssets,
   headWithRetry,
   matchAssetName,
@@ -42,13 +44,19 @@ import {
 const USAGE = `Usage:
   node scripts/verify-updater-manifest.mjs <latest.json> [version]
   node scripts/verify-updater-manifest.mjs --manifest <latest.json> [options]
+  node scripts/verify-updater-manifest.mjs --archive <setup.exe.nsis.zip>
 
 Options:
   --manifest <path>     Manifest to verify (or pass it as the first argument).
   --version <semver>    Expected application version (or second argument).
-  --remote <tag>        Check the live release: asset name match + HTTP HEAD 200.
+  --remote <tag>        Check the live release: asset name match, Stored zip
+                        header and HTTP HEAD 200.
   --assets <path>       Check the asset name against a saved GitHub release payload.
   --head                Force the HTTP HEAD check on the manifest download URL.
+  --zip                 Force the Stored (method 0) zip header check on the
+                        manifest download URL.
+  --archive <path>      Check a local .nsis.zip file uses Stored (method 0) and
+                        exit; no manifest is needed.
   --head-attempts <n>   HEAD attempts, default ${DEFAULT_HEAD_ATTEMPTS}.
   --head-delay-ms <ms>  Delay between HEAD attempts, default ${DEFAULT_HEAD_DELAY_MS}.
   --repo <owner/name>   Repository, default ${DEFAULT_REPO}
@@ -59,11 +67,12 @@ const VALUE_OPTIONS = new Set([
   "version",
   "remote",
   "assets",
+  "archive",
   "repo",
   "head-attempts",
   "head-delay-ms",
 ]);
-const FLAG_OPTIONS = new Set(["head", "help"]);
+const FLAG_OPTIONS = new Set(["head", "zip", "help"]);
 
 function usageError(message) {
   console.error(`verify-updater-manifest: ${message}`);
@@ -151,6 +160,24 @@ async function main() {
 
   const manifestPath = options.manifest ?? options.positionals[0];
   const expectedVersion = options.version ?? options.positionals[1];
+
+  if (options.archive) {
+    let buffer;
+    try {
+      buffer = readFileSync(options.archive);
+    } catch (error) {
+      throw new ManifestError(
+        `could not read archive ${options.archive}: ${error.message}`,
+      );
+    }
+    const header = assertStoredZipEntry(buffer, options.archive);
+    console.log(
+      `Archive OK: ${options.archive} uses zip compression method ${header.method} (Stored).`,
+    );
+    console.log(`Archive size: ${buffer.length} bytes, payload ${header.compressedSize} bytes.`);
+    return;
+  }
+
   if (!manifestPath) {
     usageError("a manifest path is required");
   }
@@ -198,6 +225,16 @@ async function main() {
     }
     console.log(
       `Asset name OK: "${match.assetName}" exists in ${assetNames.length} release asset(s).`,
+    );
+  }
+
+  if (options.remote || options.zip) {
+    const zip = await checkStoredZipArchive(platform.url);
+    if (!zip.ok) {
+      throw new ManifestError(zip.message);
+    }
+    console.log(
+      `Archive OK: "${assetFileName(platform.url)}" uses zip compression method ${zip.method} (Stored).`,
     );
   }
 
