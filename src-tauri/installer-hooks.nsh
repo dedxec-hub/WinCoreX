@@ -1,14 +1,17 @@
 !macro NSIS_HOOK_PREINSTALL
   ; XecDPI: stop and delete the WinDivert kernel driver so files under
   ; $INSTDIR\xecdi\ (WinDivert64.sys etc.) are never locked during upgrade.
-  ; Service mode: stop only (leave delete to user/admin after install)
-  ExecToLog 'sc stop WinDivert'
-  ; If not running as a service, also delete the service so a clean start is forced
-  nsExec::ExecToLogIfFlag SKIPSERVICE 'sc delete WinDivert'
-  ; Kill any processes still holding the driver in memory
-  ExecToLog 'taskkill /F /IM winws2.exe 2>nul'
-  ExecToLog 'taskkill /F /IM goodbyedpi.exe 2>nul'
-  ExecToLog 'taskkill /F /IM "WinCore X.exe" 2>nul'
+  nsExec::ExecToLog 'sc.exe stop WinDivert'
+  Pop $0
+  nsExec::ExecToLog 'sc.exe delete WinDivert'
+  Pop $0
+  ; Kill any processes still holding the driver or the app binaries open.
+  nsExec::ExecToLog 'taskkill /F /IM winws2.exe /T'
+  Pop $0
+  nsExec::ExecToLog 'taskkill /F /IM goodbyedpi.exe /T'
+  Pop $0
+  nsExec::ExecToLog 'taskkill /F /IM WinCoreX.exe /T'
+  Pop $0
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
