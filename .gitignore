@@ -1,36 +1,57 @@
 # Dependencies
 node_modules/
 
-# Frontend build output
+# Build outputs
 dist/
-*.tsbuildinfo
-
-# Rust build output
 src-tauri/target/
 target/
-
-# Packaged release artifacts
 release/
-*.exe
-*.msi
-*.nsis.zip
-*.sig
-*.lnk
+portable_verify/
+portable_validation_current/
+WinCore\ X\ Portable/
+src-tauri/validation_win_20261213/
+build_output.txt
 
-# Local environment and signing material
+# TypeScript build info
+*.tsbuildinfo
+
+# Environment variables
 .env
 .env.*
+*.env.local
+*.env.*.local
+
+# Signing material
 *.key
 *.pem
 *.p12
 *.pfx
 
-# Logs and temporary files
+# Packaged artifacts
+*.exe
+*.msi
+*.nsis.zip
+*.sig
+*.zip
+*.lnk
+
+# Logs
 *.log
 *.tmp
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS generated files
 .DS_Store
 Thumbs.db
 
-# Editor / IDE
+# IDE
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+
+# Tauri
+src-tauri/tauri-*.db

@@ -24,16 +24,26 @@ import {
   PageHeader,
 } from "../components/ui";
 
-type Filter = "all" | "undoable" | "cleanup" | "network" | "security" | "system";
+type Filter = "all" | "undoable" | "cleanup" | "network" | "security" | "system" | "xecdi";
 
-export function HistoryPage() {
+export function HistoryPage({ section }: { section: string }) {
   const { t, language } = useI18n();
   const { confirm } = useConfirm();
   const toast = useToast();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
+  const filter: Filter = [
+    "all",
+    "undoable",
+    "cleanup",
+    "network",
+    "security",
+    "system",
+    "xecdi",
+  ].includes(section)
+    ? (section as Filter)
+    : "all";
 
   const load = async () => {
     try {
@@ -61,7 +71,9 @@ export function HistoryPage() {
     const result = await confirm({
       title: `${t("history.undo")} — ${t(entry.operation)}`,
       description: t("history.confirmUndo"),
-      impact: t("history.rollbackImpact"),
+      impact: entry.operation.startsWith("op.defender")
+        ? t("history.defenderRollbackImpact")
+        : t("history.rollbackImpact"),
       risk: entry.risk === "critical" ? "attention" : "safe",
       backupSupported: false,
       requiresAdmin: true,
@@ -128,8 +140,6 @@ export function HistoryPage() {
     }
   };
 
-  const filters: Filter[] = ["all", "undoable", "system", "security", "cleanup", "network"];
-
   return (
     <div className="reveal mx-auto w-full max-w-[1420px]">
       <PageHeader
@@ -168,19 +178,6 @@ export function HistoryPage() {
             icon={<History size={14} />}
             action={<Badge tone="neutral">{filtered.length}</Badge>}
           />
-          <div className="flex items-center gap-1 border-b border-[var(--border)] px-3 py-2">
-            {filters.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className="tab"
-                data-active={filter === item}
-                onClick={() => setFilter(item)}
-              >
-                {t(`history.filter.${item}`)}
-              </button>
-            ))}
-          </div>
           <div className="p-3">
             {loading ? (
               <div className="space-y-2">

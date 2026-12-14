@@ -1,7 +1,7 @@
 use crate::error::{ApiError, ApiResult};
 use crate::powershell::{run_script, wide};
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
 };
@@ -99,6 +99,27 @@ impl Default for SystemMonitor {
     }
 }
 
+/// The application version, read from `package.json` at compile time. This is
+/// the single source of truth shared with the frontend (Vite injects
+/// `__APP_VERSION__` from the same file) and the Tauri config (which references
+/// it by path). The Cargo.toml version is only a fallback.
+fn app_version() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            serde_json::from_str::<serde_json::Value>(include_str!("../../package.json"))
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("version")
+                        .and_then(|version| version.as_str())
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
+        })
+        .as_str()
+}
+
 impl SystemMonitor {
     /// Take one CPU sample so the first snapshot requested by the UI already
     /// has a meaningful delta instead of showing 0 %.
@@ -133,7 +154,7 @@ impl SystemMonitor {
             os_name,
             os_version,
             hostname: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows".to_string()),
-            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            app_version: app_version().to_string(),
             is_portable,
         })
     }
@@ -381,6 +402,28 @@ fn read_disks() -> Vec<DiskInfo> {
     disks
 }
 
+pub fn windows_build() -> u32 {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+        .and_then(|key| key.get_value::<String, _>("CurrentBuildNumber"))
+        .ok()
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .unwrap_or(0)
+}
+
+pub fn windows_edition() -> String {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+        .and_then(|key| key.get_value::<String, _>("EditionID"))
+        .unwrap_or_default()
+}
+
 fn os_details() -> (String, String) {
     use winreg::enums::HKEY_LOCAL_MACHINE;
     use winreg::RegKey;
@@ -611,6 +654,13 @@ $payload | ConvertTo-Json -Depth 6 -Compress
 }
 
 pub fn clean_memory() -> ApiResult<(MemoryInfo, u32)> {
+    clean_memory_with(&std::sync::atomic::AtomicBool::new(false), |_| {})
+}
+
+pub fn clean_memory_with(
+    cancel: &std::sync::atomic::AtomicBool,
+    mut progress: impl FnMut(u8),
+) -> ApiResult<(MemoryInfo, u32)> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::ProcessStatus::{EmptyWorkingSet, EnumProcesses};
     use windows_sys::Win32::System::Threading::{
@@ -629,35 +679,74 @@ pub fn clean_memory() -> ApiResult<(MemoryInfo, u32)> {
     }
     let count = (needed as usize / std::mem::size_of::<u32>()).min(process_ids.len());
     let current = std::process::id();
+    let trimmed = trim_process_ids(
+        cancel,
+        &process_ids[..count],
+        current,
+        &mut progress,
+        |process_id| {
+            let handle = unsafe {
+                OpenProcess(
+                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
+                    0,
+                    process_id,
+                )
+            };
+            if handle.is_null() {
+                return false;
+            }
+            let success = unsafe { EmptyWorkingSet(handle) };
+            unsafe {
+                CloseHandle(handle);
+            }
+            success != 0
+        },
+    )?;
+    Ok((memory_info()?, trimmed))
+}
+
+fn trim_process_ids(
+    cancel: &std::sync::atomic::AtomicBool,
+    process_ids: &[u32],
+    current_process: u32,
+    progress: &mut impl FnMut(u8),
+    mut trim: impl FnMut(u32) -> bool,
+) -> ApiResult<u32> {
     let mut trimmed = 0u32;
-    for process_id in &process_ids[..count] {
-        if *process_id == 0 || *process_id == current {
-            continue;
+    let count = process_ids.len();
+    for (index, process_id) in process_ids.iter().enumerate() {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(
+                ApiError::new("cancelled", "RAM temizliği iptal edildi.").with_detail(format!(
+                    "İptal öncesi temizlenen process working set sayısı: {trimmed}."
+                )),
+            );
         }
-        let handle = unsafe {
-            OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
-                0,
-                *process_id,
-            )
-        };
-        if handle.is_null() {
-            continue;
+        if index % 64 == 0 || index + 1 == count {
+            let value = if count == 0 {
+                100
+            } else {
+                (((index + 1) * 100) / count) as u8
+            };
+            progress(value);
         }
-        let success = unsafe { EmptyWorkingSet(handle) };
-        unsafe {
-            CloseHandle(handle);
-        }
-        if success != 0 {
+        if *process_id != 0 && *process_id != current_process && trim(*process_id) {
             trimmed += 1;
         }
     }
-    Ok((memory_info()?, trimmed))
+    if cancel.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(
+            ApiError::new("cancelled", "RAM temizliği iptal edildi.").with_detail(format!(
+                "İptal öncesi temizlenen process working set sayısı: {trimmed}."
+            )),
+        );
+    }
+    Ok(trimmed)
 }
 
 pub fn extract_json(output: &str) -> ApiResult<String> {
     let object_start = output.find('{');
-    let array_start = output.find('[');
+    let array_start = output.find("[{");
     let (start, closing) = match (object_start, array_start) {
         (Some(object), Some(array)) if array < object => (array, ']'),
         (Some(object), _) => (object, '}'),
@@ -682,12 +771,90 @@ pub fn format_bytes(bytes: u64) -> String {
     if bytes == 0 {
         return "0 B".to_string();
     }
-    let exponent = ((bytes as f64).ln() / 1024f64.ln()).floor() as usize;
-    let exponent = exponent.min(UNITS.len() - 1);
-    let value = bytes as f64 / 1024f64.powi(exponent as i32);
+
+    // Integer-only unit selection and rounding. Floating point logarithms can
+    // drift by one unit at the 1024 boundary and lose precision for large u64
+    // values, so the divisor is tracked directly in u128.
+    let bytes = bytes as u128;
+    let mut exponent = 0usize;
+    let mut divisor: u128 = 1;
+    while exponent + 1 < UNITS.len() && bytes >= divisor * 1024 {
+        divisor *= 1024;
+        exponent += 1;
+    }
+
     if exponent == 0 {
-        format!("{value:.0} {}", UNITS[exponent])
-    } else {
-        format!("{value:.1} {}", UNITS[exponent])
+        return format!("{bytes} B");
+    }
+
+    let mut whole = bytes / divisor;
+    let remainder = bytes % divisor;
+    let mut tenths = (remainder * 10 + divisor / 2) / divisor;
+    if tenths == 10 {
+        whole += 1;
+        tenths = 0;
+    }
+    format!("{whole}.{tenths} {}", UNITS[exponent])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_cleanup_cancellation_stops_at_process_boundaries() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let cancel = AtomicBool::new(false);
+        let calls = std::cell::Cell::new(0u32);
+        let result = trim_process_ids(&cancel, &[10, 11, 12, 13], 99, &mut |_| {}, |pid| {
+            assert!(pid == 10 || pid == 11);
+            let count = calls.get() + 1;
+            calls.set(count);
+            if count == 2 {
+                cancel.store(true, Ordering::Release);
+            }
+            true
+        });
+        let error = result.unwrap_err();
+        assert_eq!(error.code, "cancelled");
+        assert!(error.detail.unwrap().contains("2"));
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn format_bytes_uses_integer_boundaries() {
+        assert_eq!(format_bytes(0), "0 B");
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(1023), "1023 B");
+        assert_eq!(format_bytes(1024), "1.0 KB");
+        assert_eq!(format_bytes(1536), "1.5 KB");
+        assert_eq!(format_bytes(1024 * 1024), "1.0 MB");
+        assert_eq!(format_bytes(1024 * 1024 + 1), "1.0 MB");
+        assert_eq!(format_bytes(1024 * 1024 * 1024), "1.0 GB");
+        assert_eq!(format_bytes(1024 * 1024 * 1024 * 1024), "1.0 TB");
+        assert_eq!(format_bytes(1024 * 1024 * 1024 * 1024 * 1024), "1.0 PB");
+        assert_eq!(format_bytes(u64::MAX), "16384.0 PB");
+    }
+
+    #[test]
+    fn format_bytes_preserves_the_legacy_rounding_boundary() {
+        // 1 MiB - 1 byte still rounds to 1024.0 KB, matching the previous
+        // implementation's output at this boundary.
+        assert_eq!(format_bytes(1024 * 1024 - 1), "1024.0 KB");
+    }
+
+    #[test]
+    fn app_version_reads_package_json() {
+        // The version exposed to the UI must come from package.json, the single
+        // source of truth, not from Cargo.toml.
+        let package: serde_json::Value =
+            serde_json::from_str(include_str!("../../package.json")).expect("valid package.json");
+        let expected = package
+            .get("version")
+            .and_then(|value| value.as_str())
+            .expect("package.json version");
+        assert_eq!(app_version(), expected);
+        assert_eq!(app_version(), env!("CARGO_PKG_VERSION"));
     }
 }

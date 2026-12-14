@@ -1,16 +1,23 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apps;
 mod cleanup;
 mod defender;
 mod dns;
+mod dpi;
 mod error;
 mod external;
 mod firewall;
 mod history;
 mod network;
+mod operations;
+mod personalization;
 mod powershell;
+mod privacy;
 mod smart;
+#[allow(dead_code)]
 mod startup;
+mod startup_features;
 mod storage;
 mod system;
 mod tools;
@@ -21,10 +28,9 @@ mod window;
 mod winget;
 
 use crate::error::{ApiError, ApiResult};
-use crate::storage::{AppPreferences, HistoryEntry, Storage};
+use crate::storage::{AppPreferences, HistoryEntry, Storage, DEFAULT_RETENTION_DAYS};
 use crate::system::{MemoryInfo, SystemInfo, SystemMonitor, SystemSnapshot};
 use crate::types::ToolResult;
-use std::sync::{Mutex, MutexGuard};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -34,14 +40,10 @@ use tauri::{
 pub struct AppState {
     pub storage: Storage,
     pub monitor: SystemMonitor,
-    operation: Mutex<()>,
+    operations: operations::OperationManager,
 }
 
 impl AppState {
-    fn begin(&self) -> ApiResult<MutexGuard<'_, ()>> {
-        self.operation.try_lock().map_err(|_| ApiError::busy())
-    }
-
     fn language(&self) -> String {
         self.storage.preferences().language
     }
@@ -105,10 +107,23 @@ pub fn run() {
             let storage =
                 Storage::new(app.handle()).map_err(|error| std::io::Error::other(error.message))?;
             let preferences = storage.preferences();
+            // Best-effort quarantine retention: prune cleanup backups older than
+            // the window. Never fatal; failures are logged and the app keeps
+            // running.
+            let prune = storage.prune_expired_cleanup_backups(DEFAULT_RETENTION_DAYS);
+            if prune.pruned > 0 || !prune.errors.is_empty() || prune.busy {
+                eprintln!(
+                    "WinCore X cleanup retention: pruned={} kept={} busy={} errors={}",
+                    prune.pruned,
+                    prune.kept,
+                    prune.busy,
+                    prune.errors.len()
+                );
+            }
             app.manage(AppState {
                 storage,
                 monitor: SystemMonitor::default(),
-                operation: Mutex::new(()),
+                operations: operations::OperationManager::default(),
             });
             if let Some(state) = app.try_state::<AppState>() {
                 state.monitor.prime();
@@ -150,6 +165,7 @@ pub fn run() {
             apply_smart_actions,
             get_cleanup_options,
             run_cleanup,
+            cleanup_dry_run,
             clean_memory,
             empty_working_sets,
             get_dns_info,
@@ -182,6 +198,33 @@ pub fn run() {
             get_services,
             control_service,
             set_service_startup,
+            get_dpi_status,
+            get_dpi_config,
+            save_dpi_config,
+            get_dpi_strategies,
+            get_dpi_lists,
+            save_dpi_lists,
+            get_dpi_logs,
+            clear_dpi_logs,
+            install_dpi_service,
+            remove_dpi_service,
+            start_dpi,
+            stop_dpi,
+            restart_dpi,
+            set_dpi_engine,
+            cleanup_dpi,
+            set_dpi_startup,
+            install_dpi_driver,
+            remove_dpi_driver,
+            check_dpi_connectivity,
+            run_dpi_blockcheck,
+            get_personalization,
+            set_personalization,
+            get_privacy,
+            set_privacy,
+            get_appx_inventory,
+            remove_appx,
+            open_store_for_package,
             relaunch_as_admin,
             get_updater_config,
             open_external_url,
@@ -189,6 +232,8 @@ pub fn run() {
             window_toggle_maximize,
             window_close,
             window_set_always_on_top,
+            get_active_operations,
+            cancel_operation,
         ])
         .run(tauri::generate_context!())
         .expect("WinCore X başlatılamadı");
@@ -205,6 +250,16 @@ fn get_memory_info() -> ApiResult<MemoryInfo> {
 }
 
 #[tauri::command(async)]
+fn get_active_operations(state: State<'_, AppState>) -> Vec<operations::ActiveOperation> {
+    state.operations.active()
+}
+
+#[tauri::command(async)]
+fn cancel_operation(id: String, state: State<'_, AppState>) -> ApiResult<()> {
+    state.operations.cancel(&id)
+}
+
+#[tauri::command(async)]
 fn get_preferences(state: State<'_, AppState>) -> AppPreferences {
     state.storage.preferences()
 }
@@ -215,7 +270,10 @@ fn save_preferences(
     state: State<'_, AppState>,
     window: tauri::Window,
 ) -> ApiResult<AppPreferences> {
-    let _guard = state.begin()?;
+    let _operation =
+        state
+            .operations
+            .begin(&["storage:preferences"], "Ayarlar kaydediliyor", false)?;
     let saved = state.storage.save_preferences(preferences)?;
     let _ = window.set_always_on_top(saved.always_on_top);
     Ok(saved)
@@ -228,19 +286,29 @@ fn get_history(state: State<'_, AppState>) -> Vec<HistoryEntry> {
 
 #[tauri::command(async)]
 fn rollback_history(id: String, state: State<'_, AppState>) -> ApiResult<String> {
-    let _guard = state.begin()?;
+    let _operation =
+        state
+            .operations
+            .begin(&["storage:rollback"], "Geçmiş geri yükleniyor", false)?;
     history::rollback_one(&state.storage, &id)
 }
 
 #[tauri::command(async)]
 fn rollback_all_history(state: State<'_, AppState>) -> ApiResult<String> {
-    let _guard = state.begin()?;
+    let _operation =
+        state
+            .operations
+            .begin(&["storage:rollback"], "Geçmiş geri yükleniyor", false)?;
     history::rollback_all(&state.storage)
 }
 
 #[tauri::command(async)]
 fn create_restore_point(label: String, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state.operations.begin(
+        &["system:restore_point"],
+        "Geri yükleme noktası oluşturuluyor",
+        false,
+    )?;
     let result = history::create_restore_point(&label)?;
     let entry = HistoryEntry::new(
         "op.restore_point",
@@ -263,7 +331,20 @@ fn apply_smart_actions(
     backup: bool,
     state: State<'_, AppState>,
 ) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let mut resources = Vec::new();
+    for id in &ids {
+        match id.as_str() {
+            "temp_files" | "browser_cache" => resources.push("disk:cleanup".to_string()),
+            "dns_cache" => resources.push("network:dns".to_string()),
+            "memory_pressure" => resources.push("memory:working_sets".to_string()),
+            "visual_effects" => resources.push("registry:visual_effects".to_string()),
+            _ => resources.push("system:tweaks".to_string()),
+        }
+    }
+    let _operation =
+        state
+            .operations
+            .begin_owned(resources, "Akıllı sistem ayarları uygulanıyor", false)?;
     let language = state.language();
     smart::apply(
         &state.storage,
@@ -284,12 +365,18 @@ fn get_cleanup_options() -> Vec<cleanup::CleanupOption> {
 fn run_cleanup(
     options: Vec<String>,
     backup: bool,
+    acknowledge_irreversible: bool,
     state: State<'_, AppState>,
 ) -> ApiResult<cleanup::CleanupResult> {
-    let _guard = state.begin()?;
-    let _ = backup;
+    let mut resources = vec!["disk:cleanup".to_string()];
+    if options.iter().any(|option| option == "dns_cache") {
+        resources.push("network:dns".to_string());
+    }
+    let _operation =
+        state
+            .operations
+            .begin_owned(resources, "Gereksiz dosyalar temizleniyor", false)?;
     let language = state.language();
-    let result = cleanup::perform(&options, &language)?;
     let risky = options.iter().any(|id| {
         id == "windows_update_cache" || id == "recycle_bin" || id == "delivery_optimization"
     });
@@ -298,21 +385,63 @@ fn run_cleanup(
         "cleanup",
         format!("Cleanup: {}", options.join(", ")),
         if risky { "attention" } else { "safe" },
-    )
-    .details(vec![
+    );
+    let history_id = entry.id.clone();
+    let backup_dir = if backup {
+        Some(
+            state
+                .storage
+                .backups_dir()
+                .join(format!("{history_id}-cleanup")),
+        )
+    } else {
+        None
+    };
+
+    let (result, rollback) = match cleanup::perform(
+        &options,
+        backup,
+        backup_dir.as_deref(),
+        &language,
+        acknowledge_irreversible,
+    ) {
+        Ok(value) => value,
+        Err(error) => {
+            // A failed backup must not leave quarantined files behind. Restore
+            // anything that was moved before returning the error.
+            if let Some(dir) = &backup_dir {
+                if let Some(parent) = dir.parent() {
+                    let _ = cleanup::restore_files(&dir.to_string_lossy(), parent);
+                }
+            }
+            return Err(error);
+        }
+    };
+
+    let entry = entry.details(vec![
         format!("options={}", options.join(",")),
         format!("freed_bytes={}", result.freed_bytes),
         format!("removed_files={}", result.removed_files),
         format!("skipped_files={}", result.skipped_files),
+        format!("backup={}", result.backup),
     ]);
-    state.storage.record(entry, None)?;
+    state.storage.record(entry, rollback)?;
     Ok(result)
 }
 
 #[tauri::command(async)]
+fn cleanup_dry_run(options: Vec<String>) -> ApiResult<cleanup::CleanupDryRun> {
+    cleanup::dry_run(&options)
+}
+
+#[tauri::command(async)]
 fn clean_memory(state: State<'_, AppState>) -> ApiResult<MemoryInfo> {
-    let _guard = state.begin()?;
-    let (memory, trimmed) = system::clean_memory()?;
+    let operation = state
+        .operations
+        .begin(&["memory:working_sets"], "RAM temizleniyor", true)?;
+    let (memory, trimmed) = system::clean_memory_with(operation.cancel_flag(), |progress| {
+        operation.report_progress(progress);
+    })?;
     let entry = HistoryEntry::new(
         "op.memory_clean",
         "system",
@@ -329,8 +458,12 @@ fn clean_memory(state: State<'_, AppState>) -> ApiResult<MemoryInfo> {
 
 #[tauri::command(async)]
 fn empty_working_sets(state: State<'_, AppState>) -> ApiResult<MemoryInfo> {
-    let _guard = state.begin()?;
-    let (memory, trimmed) = system::clean_memory()?;
+    let operation = state
+        .operations
+        .begin(&["memory:working_sets"], "RAM temizleniyor", true)?;
+    let (memory, trimmed) = system::clean_memory_with(operation.cancel_flag(), |progress| {
+        operation.report_progress(progress);
+    })?;
     let entry = HistoryEntry::new(
         "op.memory_clean",
         "system",
@@ -349,7 +482,9 @@ fn get_dns_info() -> ApiResult<dns::DnsInfo> {
 
 #[tauri::command(async)]
 fn set_dns(provider: String, backup: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state
+        .operations
+        .begin(&["network:dns"], "DNS ayarı değiştiriliyor", false)?;
     let outcome = dns::apply(&state.storage, &provider, backup)?;
     dns::record_history(&state.storage, &outcome, &provider)?;
     Ok(outcome.result)
@@ -357,7 +492,10 @@ fn set_dns(provider: String, backup: bool, state: State<'_, AppState>) -> ApiRes
 
 #[tauri::command(async)]
 fn restore_dns(state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation =
+        state
+            .operations
+            .begin(&["network:dns"], "DNS ayarı geri yükleniyor", false)?;
     let (result, _) = dns::restore(&state.storage)?;
     Ok(result)
 }
@@ -378,7 +516,11 @@ fn set_visual_effects(
     backup: bool,
     state: State<'_, AppState>,
 ) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state.operations.begin(
+        &["registry:visual_effects"],
+        "Görsel efektler değiştiriliyor",
+        false,
+    )?;
     let entry = HistoryEntry::new(
         "op.visual_effects",
         "system",
@@ -393,7 +535,10 @@ fn set_visual_effects(
 
 #[tauri::command(async)]
 fn set_game_mode(enabled: bool, backup: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation =
+        state
+            .operations
+            .begin(&["registry:game_mode"], "Oyun modu değiştiriliyor", false)?;
     let entry = HistoryEntry::new(
         "op.game_mode",
         "system",
@@ -408,7 +553,10 @@ fn set_game_mode(enabled: bool, backup: bool, state: State<'_, AppState>) -> Api
 
 #[tauri::command(async)]
 fn optimize_network(backup: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation =
+        state
+            .operations
+            .begin(&["network:stack"], "Ağ ayarları optimize ediliyor", false)?;
     let (result, rollback) = network::optimize(&state.storage, backup, "network")?;
     let entry = HistoryEntry::new(
         "op.network_optimize",
@@ -422,7 +570,10 @@ fn optimize_network(backup: bool, state: State<'_, AppState>) -> ApiResult<ToolR
 
 #[tauri::command(async)]
 fn reset_network(mode: String, backup: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation =
+        state
+            .operations
+            .begin(&["network:stack"], "Ağ ayarları sıfırlanıyor", false)?;
     let entry = HistoryEntry::new(
         if mode == "dns" {
             "op.dns_restore"
@@ -451,7 +602,11 @@ fn set_firewall(
     backup: bool,
     state: State<'_, AppState>,
 ) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state.operations.begin(
+        &["firewall:configuration"],
+        "Güvenlik duvarı değiştiriliyor",
+        false,
+    )?;
     let entry = HistoryEntry::new(
         "op.firewall",
         "security",
@@ -468,7 +623,11 @@ fn set_firewall(
 
 #[tauri::command(async)]
 fn reset_firewall(backup: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state.operations.begin(
+        &["firewall:configuration"],
+        "Güvenlik duvarı sıfırlanıyor",
+        false,
+    )?;
     let entry = HistoryEntry::new(
         "op.firewall_reset",
         "security",
@@ -497,7 +656,11 @@ fn add_firewall_rule(
     backup: bool,
     state: State<'_, AppState>,
 ) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state.operations.begin(
+        &["firewall:configuration"],
+        "Güvenlik duvarı kuralı ekleniyor",
+        false,
+    )?;
     let entry = HistoryEntry::new(
         "op.firewall_rule",
         "security",
@@ -526,7 +689,11 @@ fn remove_firewall_rule(
     backup: bool,
     state: State<'_, AppState>,
 ) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state.operations.begin(
+        &["firewall:configuration"],
+        "Güvenlik duvarı kuralı kaldırılıyor",
+        false,
+    )?;
     let entry = HistoryEntry::new(
         "op.firewall_rule",
         "security",
@@ -553,7 +720,11 @@ fn set_defender(
     backup: bool,
     state: State<'_, AppState>,
 ) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state.operations.begin(
+        &["defender:configuration"],
+        "Defender ayarı değiştiriliyor",
+        false,
+    )?;
     let entry = HistoryEntry::new(
         "op.defender",
         "security",
@@ -574,7 +745,10 @@ fn set_defender(
 
 #[tauri::command(async)]
 fn run_defender_scan(scan_type: String, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation =
+        state
+            .operations
+            .begin(&["defender:scan"], "Defender taraması çalışıyor", false)?;
     let result = defender::scan(&scan_type)?;
     let entry = HistoryEntry::new(
         "op.defender",
@@ -593,7 +767,11 @@ fn open_windows_security() -> ApiResult<()> {
 
 #[tauri::command(async)]
 fn reset_defender(backup: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state.operations.begin(
+        &["defender:configuration"],
+        "Defender ayarları geri yükleniyor",
+        false,
+    )?;
     let entry = HistoryEntry::new(
         "op.defender_reset",
         "security",
@@ -614,7 +792,11 @@ fn check_winget_updates() -> ApiResult<winget::WingetUpdates> {
 
 #[tauri::command(async)]
 fn upgrade_winget_packages(ids: Vec<String>, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let _operation = state.operations.begin(
+        &["package-manager:winget"],
+        "Uygulamalar güncelleniyor",
+        false,
+    )?;
     let result = winget::upgrade(&ids)?;
     let entry = HistoryEntry::new(
         "op.winget_upgrade",
@@ -629,7 +811,10 @@ fn upgrade_winget_packages(ids: Vec<String>, state: State<'_, AppState>) -> ApiR
 
 #[tauri::command(async)]
 fn launch_external_tool(id: String, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let resource = format!("process:external-tool:{}", id.to_lowercase());
+    let _operation = state
+        .operations
+        .begin_owned([resource], "Harici araç başlatılıyor", false)?;
     let result = external::launch(&id, state.storage.data_dir())?;
     let entry = HistoryEntry::new(
         "op.external_tool",
@@ -643,7 +828,11 @@ fn launch_external_tool(id: String, state: State<'_, AppState>) -> ApiResult<Too
 
 #[tauri::command(async)]
 fn run_system_tool(id: String, state: State<'_, AppState>) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
+    let resource = format!("process:system-tool:{}", id.to_lowercase());
+    let _operation =
+        state
+            .operations
+            .begin_owned([resource], "Sistem aracı çalıştırılıyor", false)?;
     let result = tools::run(&id)?;
     let risk = if id == "sfc" || id == "dism" {
         "attention"
@@ -662,8 +851,8 @@ fn get_system_info() -> ApiResult<SystemInfo> {
 }
 
 #[tauri::command(async)]
-fn get_startup_items() -> ApiResult<Vec<startup::StartupItem>> {
-    startup::items()
+fn get_startup_items() -> ApiResult<Vec<startup_features::StartupItem>> {
+    startup_features::items()
 }
 
 #[tauri::command(async)]
@@ -673,8 +862,16 @@ fn set_startup_item(
     enabled: bool,
     state: State<'_, AppState>,
 ) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
-    let result = startup::set_item(&name, &location, enabled)?;
+    let resource = format!(
+        "startup:{}:{}",
+        location.to_lowercase(),
+        name.to_lowercase()
+    );
+    let _operation =
+        state
+            .operations
+            .begin_owned([resource], "Başlangıç öğesi değiştiriliyor", false)?;
+    let result = startup_features::set_item(&name, &location, enabled)?;
     let entry = HistoryEntry::new(
         "op.startup",
         "system",
@@ -687,8 +884,8 @@ fn set_startup_item(
 }
 
 #[tauri::command(async)]
-fn get_services() -> ApiResult<Vec<startup::WindowsService>> {
-    startup::services()
+fn get_services() -> ApiResult<Vec<startup_features::WindowsService>> {
+    startup_features::services()
 }
 
 #[tauri::command(async)]
@@ -697,8 +894,12 @@ fn control_service(
     action: String,
     state: State<'_, AppState>,
 ) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
-    let result = startup::control_service(&name, &action)?;
+    let resource = format!("service:{}", name.to_lowercase());
+    let _operation =
+        state
+            .operations
+            .begin_owned([resource], "Windows servisi yönetiliyor", false)?;
+    let result = startup_features::control_service(&name, &action)?;
     let entry = HistoryEntry::new(
         "op.service",
         "system",
@@ -719,8 +920,12 @@ fn set_service_startup(
     startup_type: String,
     state: State<'_, AppState>,
 ) -> ApiResult<ToolResult> {
-    let _guard = state.begin()?;
-    let result = startup::set_service_startup(&name, &startup_type)?;
+    let resource = format!("service:{}", name.to_lowercase());
+    let _operation =
+        state
+            .operations
+            .begin_owned([resource], "Servis başlangıcı değiştiriliyor", false)?;
+    let result = startup_features::set_service_startup(&name, &startup_type)?;
     let entry = HistoryEntry::new(
         "op.service_startup",
         "system",
@@ -729,6 +934,406 @@ fn set_service_startup(
     );
     state.storage.record(entry, None)?;
     Ok(result)
+}
+
+fn track_dpi<T>(
+    state: &State<'_, AppState>,
+    operation: &str,
+    result: ApiResult<T>,
+) -> ApiResult<T> {
+    if let Err(error) = &result {
+        dpi::log_failure(&state.storage, operation, error);
+    }
+    result
+}
+
+#[tauri::command(async)]
+fn get_dpi_status(app: tauri::AppHandle, state: State<'_, AppState>) -> ApiResult<dpi::DpiStatus> {
+    dpi::status(&app, &state.storage)
+}
+
+#[tauri::command(async)]
+fn get_dpi_config(state: State<'_, AppState>) -> dpi::DpiConfig {
+    dpi::load_config(&state.storage)
+}
+
+#[tauri::command(async)]
+fn save_dpi_config(
+    config: dpi::DpiConfig,
+    state: State<'_, AppState>,
+) -> ApiResult<dpi::DpiConfig> {
+    let _operation = state.operations.begin(
+        &["dpi:configuration"],
+        "XecDPI yapılandırması kaydediliyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "save_config",
+        dpi::save_config(&state.storage, config),
+    )
+}
+
+#[tauri::command(async)]
+fn get_dpi_strategies(state: State<'_, AppState>) -> Vec<dpi::DpiStrategy> {
+    dpi::strategies(&state.storage)
+}
+
+#[tauri::command(async)]
+fn get_dpi_lists(state: State<'_, AppState>) -> ApiResult<dpi::DpiLists> {
+    let _operation = state
+        .operations
+        .begin(&["dpi:lists"], "XecDPI listeleri okunuyor", false)?;
+    dpi::lists(&state.storage)
+}
+
+#[tauri::command(async)]
+fn save_dpi_lists(
+    hostlist: Vec<String>,
+    excludelist: Vec<String>,
+    state: State<'_, AppState>,
+) -> ApiResult<dpi::DpiLists> {
+    let _operation =
+        state
+            .operations
+            .begin(&["dpi:lists"], "XecDPI listeleri kaydediliyor", false)?;
+    track_dpi(
+        &state,
+        "save_lists",
+        dpi::save_lists(&state.storage, hostlist, excludelist),
+    )
+}
+
+#[tauri::command(async)]
+fn get_dpi_logs(state: State<'_, AppState>) -> ApiResult<dpi::DpiLogs> {
+    let _operation = state
+        .operations
+        .begin(&["dpi:logs"], "XecDPI günlükleri okunuyor", false)?;
+    dpi::logs(&state.storage)
+}
+
+#[tauri::command(async)]
+fn clear_dpi_logs(state: State<'_, AppState>) -> ApiResult<()> {
+    let _operation =
+        state
+            .operations
+            .begin(&["dpi:logs"], "XecDPI günlükleri temizleniyor", false)?;
+    dpi::clear_logs(&state.storage)
+}
+
+#[tauri::command(async)]
+fn install_dpi_service(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation = state.operations.begin(
+        &["dpi:runtime", "dpi:logs"],
+        "XecDPI servisi kuruluyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "install_service",
+        dpi::install_service(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn remove_dpi_service(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation = state.operations.begin(
+        &["dpi:runtime", "dpi:logs"],
+        "XecDPI servisi kaldırılıyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "remove_service",
+        dpi::remove_service(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn start_dpi(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation = state.operations.begin(
+        &["dpi:runtime", "dpi:configuration", "dpi:lists", "dpi:logs"],
+        "XecDPI başlatılıyor",
+        false,
+    )?;
+    track_dpi(&state, "start", dpi::start(&app, &state.storage, consent))
+}
+
+#[tauri::command(async)]
+fn stop_dpi(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation =
+        state
+            .operations
+            .begin(&["dpi:runtime", "dpi:logs"], "XecDPI durduruluyor", false)?;
+    track_dpi(&state, "stop", dpi::stop(&app, &state.storage, consent))
+}
+
+#[tauri::command(async)]
+fn restart_dpi(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation = state.operations.begin(
+        &["dpi:runtime", "dpi:configuration", "dpi:lists", "dpi:logs"],
+        "XecDPI yeniden başlatılıyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "restart",
+        dpi::restart(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn set_dpi_engine(
+    engine: String,
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<dpi::DpiStatus> {
+    let _operation = state.operations.begin(
+        &["dpi:runtime", "dpi:configuration", "dpi:lists", "dpi:logs"],
+        "XecDPI motoru değiştiriliyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "set_engine",
+        dpi::set_engine(&app, &state.storage, &engine, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn cleanup_dpi(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation =
+        state
+            .operations
+            .begin(&["dpi:runtime", "dpi:logs"], "XecDPI temizleniyor", false)?;
+    track_dpi(
+        &state,
+        "cleanup",
+        dpi::cleanup(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn set_dpi_startup(
+    enabled: bool,
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation = state.operations.begin(
+        &["dpi:runtime", "dpi:logs"],
+        "XecDPI başlangıç ayarı değiştiriliyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "set_startup",
+        dpi::set_startup(&app, &state.storage, enabled, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn install_dpi_driver(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation = state.operations.begin(
+        &["dpi:runtime", "dpi:logs"],
+        "WinDivert sürücüsü kuruluyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "install_driver",
+        dpi::install_driver(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn remove_dpi_driver(
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation = state.operations.begin(
+        &["dpi:runtime", "dpi:logs"],
+        "WinDivert sürücüsü kaldırılıyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "remove_driver",
+        dpi::remove_driver(&app, &state.storage, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn check_dpi_connectivity(state: State<'_, AppState>) -> ApiResult<Vec<dpi::DpiCheck>> {
+    track_dpi(
+        &state,
+        "connectivity",
+        dpi::check_connectivity(&state.storage),
+    )
+}
+
+#[tauri::command(async)]
+fn run_dpi_blockcheck(
+    target: String,
+    consent: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<Vec<dpi::DpiCheck>> {
+    let _operation = state.operations.begin(
+        &["dpi:runtime", "dpi:logs"],
+        "DPI bağlantı testi çalışıyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "blockcheck",
+        dpi::blockcheck(&app, &state.storage, &target, consent),
+    )
+}
+
+#[tauri::command(async)]
+fn get_personalization() -> ApiResult<personalization::PersonalizationState> {
+    personalization::state()
+}
+
+#[tauri::command(async)]
+fn set_personalization(
+    id: String,
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let resource = format!("registry:personalization:{}", id.to_lowercase());
+    let _operation =
+        state
+            .operations
+            .begin_owned([resource], "Kişiselleştirme ayarı değiştiriliyor", false)?;
+    let (result, rollback) = personalization::set(&id, enabled)?;
+    let risk = if id == "classic_context_menu" {
+        "attention"
+    } else {
+        "safe"
+    };
+    let entry = HistoryEntry::new(
+        "op.personalization",
+        "system",
+        format!("Personalization {id}: {enabled}"),
+        risk,
+    )
+    .details(vec![format!("setting={id}"), format!("enabled={enabled}")]);
+    state.storage.record(entry, rollback)?;
+    Ok(result)
+}
+
+#[tauri::command(async)]
+fn get_privacy() -> ApiResult<privacy::PrivacyState> {
+    privacy::state()
+}
+
+#[tauri::command(async)]
+fn set_privacy(id: String, enabled: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
+    let resource = format!("registry:privacy:{}", id.to_lowercase());
+    let _operation =
+        state
+            .operations
+            .begin_owned([resource], "Gizlilik ayarı değiştiriliyor", false)?;
+    let (result, rollback) = privacy::set(&id, enabled)?;
+    let entry = HistoryEntry::new(
+        "op.privacy",
+        "security",
+        format!("Privacy {id}: {enabled}"),
+        privacy::risk_for(&id),
+    )
+    .details(vec![format!("setting={id}"), format!("enabled={enabled}")]);
+    state.storage.record(entry, rollback)?;
+    Ok(result)
+}
+
+#[tauri::command(async)]
+fn get_appx_inventory() -> ApiResult<apps::AppxInventory> {
+    apps::inventory()
+}
+
+#[tauri::command(async)]
+fn remove_appx(
+    targets: Vec<apps::AppxRemovalTarget>,
+    scope: String,
+    create_restore_point: bool,
+    state: State<'_, AppState>,
+) -> ApiResult<apps::AppxRemovalResult> {
+    let resources = targets
+        .iter()
+        .map(|target| format!("appx:{}", target.package_family_name.to_lowercase()));
+    let _operation =
+        state
+            .operations
+            .begin_owned(resources, "Windows uygulaması kaldırılıyor", false)?;
+    let result = apps::remove(&targets, &scope, create_restore_point)?;
+    for item in &result.items {
+        let risk = if result.scope == "user" {
+            "attention"
+        } else {
+            "critical"
+        };
+        let entry = HistoryEntry::new(
+            "op.appx_remove",
+            "system",
+            format!("Appx remove ({}): {}", result.scope, item.name),
+            risk,
+        )
+        .details(vec![
+            format!("scope={}", result.scope),
+            format!("package={}", item.package_full_name),
+            format!("family={}", item.package_family_name),
+            format!("success={}", item.success),
+            format!("verified={}", item.verified),
+            format!("restore={}", item.restore),
+            format!("restore_point_created={}", result.restore_point_created),
+            format!("restore_point_error={}", result.restore_point_error),
+            format!("error={}", item.error),
+        ]);
+        if let Err(error) = state.storage.record(entry, None) {
+            eprintln!(
+                "WinCore X app removal history could not be written: {}",
+                error.message
+            );
+        }
+    }
+    Ok(result)
+}
+
+#[tauri::command(async)]
+fn open_store_for_package(family_name: String) -> ApiResult<()> {
+    apps::open_store(&family_name)
 }
 
 #[tauri::command(async)]
@@ -822,7 +1427,7 @@ mod tests {
             snapshot.os_name
         );
 
-        let startup_items = startup::items().expect("startup items");
+        let startup_items = startup_features::items().expect("startup items");
         println!("startup items: {}", startup_items.len());
         for item in startup_items.iter().take(5) {
             println!(
@@ -831,7 +1436,7 @@ mod tests {
             );
         }
 
-        let services = startup::services().expect("services");
+        let services = startup_features::services().expect("services");
         assert!(!services.is_empty(), "services should not be empty");
         println!("services: {}", services.len());
 

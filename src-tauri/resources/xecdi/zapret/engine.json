@@ -1,0 +1,34 @@
+{
+  "engine": "Zapret2",
+  "version": "1.0.8",
+  "source": "https://github.com/bol-van/zapret-win-bundle",
+  "license": "MIT; WinDivert LGPL-3.0/GPL-2.0; Cygwin LGPL-3.0",
+  "attribution": "winws2 by bol-van; WinDivert by basil00; Cygwin by Red Hat",
+  "components": [
+    {
+      "file": "winws2.exe",
+      "license": "MIT",
+      "license_file": "LICENSE-zapret2.txt"
+    },
+    {
+      "file": "lua/",
+      "license": "MIT",
+      "license_file": "LICENSE-zapret2.txt"
+    },
+    {
+      "file": "WinDivert.dll",
+      "license": "LGPL-3.0 or GPL-2.0",
+      "license_file": "../licenses/LICENSE-windivert.txt"
+    },
+    {
+      "file": "WinDivert64.sys",
+      "license": "LGPL-3.0 or GPL-2.0",
+      "license_file": "../licenses/LICENSE-windivert.txt"
+    },
+    {
+      "file": "cygwin1.dll",
+      "license": "LGPL-3.0",
+      "license_file": "LICENSE-cygwin-lgpl-3.0.txt"
+    }
+  ]
+}

@@ -166,7 +166,10 @@ mod tests {
             .and_then(|value| value.as_str())
             .map(str::to_string);
         assert!(
-            matches!(install_mode.as_deref(), Some("passive") | Some("basicUi") | Some("quiet")),
+            matches!(
+                install_mode.as_deref(),
+                Some("passive") | Some("basicUi") | Some("quiet")
+            ),
             "unexpected updater install mode: {install_mode:?}"
         );
     }
@@ -174,10 +177,16 @@ mod tests {
     #[test]
     fn application_version_is_consistent_across_manifests() {
         let config = tauri_config();
-        let tauri_version = config
+        let version_field = config
             .get("version")
             .and_then(|value| value.as_str())
             .expect("tauri.conf.json version");
+
+        // The tauri config references package.json by path instead of embedding
+        // a literal semver, so resolve it before comparing the effective app
+        // version against the other manifests.
+        let tauri_version = resolve_tauri_version(version_field);
+
         let package: Value =
             serde_json::from_str(include_str!("../../package.json")).expect("valid package.json");
         let package_version = package
@@ -192,6 +201,24 @@ mod tests {
             .expect("Cargo.toml package version");
         assert_eq!(tauri_version, package_version);
         assert_eq!(tauri_version, cargo_version);
+    }
+
+    /// Resolves the `version` field of `tauri.conf.json`, which may be a literal
+    /// semver or a path to a `package.json` file (relative to the tauri dir).
+    fn resolve_tauri_version(field: &str) -> String {
+        if field.ends_with(".json") || field.contains('/') || field.contains('\\') {
+            let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(field);
+            let text = std::fs::read_to_string(&manifest)
+                .unwrap_or_else(|error| panic!("resolve {}: {error}", manifest.display()));
+            let value: Value =
+                serde_json::from_str(&text).expect("referenced package.json must be valid");
+            return value
+                .get("version")
+                .and_then(|value| value.as_str())
+                .expect("referenced package.json must contain a version")
+                .to_string();
+        }
+        field.to_string()
     }
 
     #[test]
@@ -214,7 +241,9 @@ mod tests {
         .expect("valid latest.json");
         assert_eq!(manifest["version"], "1.2.3");
         let platform = &manifest["platforms"]["windows-x86_64"];
-        assert!(platform["signature"].as_str().is_some_and(|value| !value.is_empty()));
+        assert!(platform["signature"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty()));
         let url = platform["url"].as_str().expect("update URL");
         assert!(url.starts_with("https://"));
         assert!(url.ends_with(".zip"));
@@ -225,6 +254,128 @@ mod tests {
         assert!(
             open_url_external("http://example.com/update").is_err(),
             "non-HTTPS URLs must be rejected before opening"
+        );
+    }
+
+    #[test]
+    fn installer_has_license_consent_screen() {
+        let config = tauri_config();
+        let bundle = config.get("bundle").expect("bundle configuration");
+        let license_file = bundle
+            .get("licenseFile")
+            .and_then(|value| value.as_str())
+            .expect("licenseFile must be set so the wizard blocks install until accepted");
+        assert_eq!(license_file, "license.txt");
+        let license = include_str!("../license.txt");
+        assert!(
+            license.len() > 400,
+            "consent text must be substantial (got {} bytes)",
+            license.len()
+        );
+    }
+
+    #[test]
+    fn installer_consent_is_bilingual_and_honest() {
+        let license = include_str!("../license.txt");
+        // Turkish section
+        assert!(license.contains("Kurulum Onayı"), "missing Turkish header");
+        assert!(
+            license.contains("Yönetici (Admin) izni"),
+            "missing Turkish admin note"
+        );
+        assert!(
+            license.contains("açık seçiminiz ve onayınızla"),
+            "missing Turkish explicit-consent note"
+        );
+        // English section
+        assert!(
+            license.contains("Installation Consent"),
+            "missing English header"
+        );
+        assert!(
+            license.contains("Administrator permission"),
+            "missing English admin note"
+        );
+        assert!(
+            license.contains("explicit choice and consent"),
+            "missing English explicit-consent note"
+        );
+        // No legal-disclaimer claim is made; the text only informs about risks.
+        assert!(
+            !license.to_lowercase().contains("indemnif"),
+            "the consent screen must not claim legal indemnification"
+        );
+    }
+
+    #[test]
+    fn bundle_icon_includes_windows_and_source_pngs() {
+        let config = tauri_config();
+        let icons = config
+            .get("bundle")
+            .and_then(|bundle| bundle.get("icon"))
+            .and_then(|value| value.as_array())
+            .expect("bundle icon array");
+        let names: Vec<&str> = icons.iter().filter_map(|value| value.as_str()).collect();
+        for required in [
+            "icons/32x32.png",
+            "icons/64x64.png",
+            "icons/128x128.png",
+            "icons/128x128@2x.png",
+            "icons/icon.icns",
+            "icons/icon.ico",
+            "icons/icon.png",
+        ] {
+            assert!(names.contains(&required), "missing icon {required}");
+        }
+    }
+
+    #[test]
+    fn nsis_wizard_is_bilingual_per_machine() {
+        let config = tauri_config();
+        let nsis = config
+            .get("bundle")
+            .and_then(|bundle| bundle.get("windows"))
+            .and_then(|windows| windows.get("nsis"))
+            .expect("nsis configuration");
+        assert_eq!(
+            nsis.get("installMode").and_then(|value| value.as_str()),
+            Some("perMachine"),
+            "perMachine install requires admin and keeps the Program Files default"
+        );
+        assert_eq!(
+            nsis.get("installerHooks").and_then(|value| value.as_str()),
+            Some("installer-hooks.nsh")
+        );
+        let languages = nsis
+            .get("languages")
+            .and_then(|value| value.as_array())
+            .expect("nsis languages");
+        let lang_names: Vec<&str> = languages
+            .iter()
+            .filter_map(|value| value.as_str())
+            .collect();
+        assert!(lang_names.contains(&"Turkish"), "Turkish language missing");
+        assert!(lang_names.contains(&"English"), "English language missing");
+    }
+
+    #[test]
+    fn installer_hooks_preserve_uninstall_settings_prompt() {
+        let hooks = include_str!("../installer-hooks.nsh");
+        assert!(
+            hooks.contains("NSIS_HOOK_PREUNINSTALL"),
+            "PREUNINSTALL hook must remain for the settings-keep prompt"
+        );
+        assert!(
+            hooks.contains("DeleteRegValue HKCU"),
+            "autostart cleanup must remain in the uninstall hook"
+        );
+        assert!(
+            hooks.contains("com.wincorex.app"),
+            "app-data removal must stay scoped to the bundle id"
+        );
+        assert!(
+            hooks.contains("winCoreXKeepData"),
+            "settings-keep prompt branch must remain"
         );
     }
 }

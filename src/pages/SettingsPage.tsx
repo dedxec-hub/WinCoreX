@@ -37,6 +37,7 @@ import type { ProfileId, SystemInfo } from "../lib/types";
 import { formatBytes, type UpdaterError } from "../lib/updater";
 import { useUpdater } from "../lib/updater-context";
 import { cn } from "../lib/utils";
+import { APP_VERSION_LABEL, formatVersionLabel } from "../lib/version";
 import { useConfirm } from "../components/ConfirmProvider";
 import { useToast } from "../components/ToastProvider";
 import { Badge } from "../components/Badges";
@@ -528,7 +529,7 @@ export function SettingsPage() {
                   <InfoCard
                     icon={<InfoIcon size={13} />}
                     label={t("common.version")}
-                    value={snapshot?.app_version ?? "1.0.0"}
+                    value={APP_VERSION_LABEL}
                     sub={
                       snapshot?.is_portable
                         ? t("settings.distPortable")
@@ -609,7 +610,7 @@ export function SettingsPage() {
                 <div>
                   <div className="text-[12px] font-semibold">
                     {t("settings.version", {
-                      version: currentVersion || snapshot?.app_version || "—",
+                      version: APP_VERSION_LABEL,
                     })}
                   </div>
                   <div className="text-[9.5px] text-[var(--faint)]">
@@ -779,7 +780,7 @@ export function SettingsPage() {
                           {t("settings.currentVersion")}
                         </div>
                         <div className="font-semibold text-[var(--text)]">
-                          {updateInfo.currentVersion}
+                          {formatVersionLabel(updateInfo.currentVersion)}
                         </div>
                       </div>
                       <div>

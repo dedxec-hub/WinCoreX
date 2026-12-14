@@ -46,14 +46,11 @@ fn restore_firewall(file: &str) -> ApiResult<String> {
     run_script(&script, true, 180)
 }
 
-pub fn rollback_one(storage: &Storage, id: &str) -> ApiResult<String> {
-    let action = storage
-        .rollback_for(id)
-        .ok_or_else(|| ApiError::new("no_backup", "Bu işlem için geri alma verisi bulunamadı."))?;
-    let output = match &action {
-        RollbackAction::RegistryFiles { files, admin, .. } => restore_registry(files, *admin)?,
-        RollbackAction::Dns { adapters } => dns::restore_adapters(adapters)?,
-        RollbackAction::FirewallConfig { file } => restore_firewall(file)?,
+fn execute_action(action: &RollbackAction, storage: &Storage) -> ApiResult<String> {
+    match action {
+        RollbackAction::RegistryFiles { files, admin, .. } => restore_registry(files, *admin),
+        RollbackAction::Dns { adapters } => dns::restore_adapters(adapters),
+        RollbackAction::FirewallConfig { file } => restore_firewall(file),
         RollbackAction::Defender {
             realtime,
             cloud,
@@ -62,28 +59,150 @@ pub fn rollback_one(storage: &Storage, id: &str) -> ApiResult<String> {
             realtime: *realtime,
             cloud: *cloud,
             samples: *samples,
-        })?,
-    };
-    storage.mark_undone(id)?;
-    let entry = HistoryEntry::new(
-        "op.rollback",
-        "system",
-        format!("Rollback completed for {id}"),
-        "safe",
-    )
-    .details(vec![
-        format!("source={id}"),
-        format!("admin={}", action.requires_admin()),
-    ]);
-    storage.record(entry, None)?;
-    Ok(if output.trim().is_empty() {
-        "Geri alma tamamlandı.".to_string()
-    } else {
-        output
-    })
+        }),
+        RollbackAction::DpiService {
+            remove,
+            start,
+            bin_path,
+            display_name,
+        } => crate::dpi::restore_service(
+            *remove,
+            *start,
+            bin_path.as_deref(),
+            display_name.as_deref(),
+        ),
+        RollbackAction::DpiDriver { remove, exe_path } => {
+            crate::dpi::restore_driver(*remove, exe_path.as_deref())
+        }
+        RollbackAction::CleanupFiles { root, .. } => {
+            crate::cleanup::restore_files(root, storage.backups_dir())
+        }
+        RollbackAction::RegistryValues { entries } => {
+            crate::personalization::restore_registry_values(entries)
+        }
+    }
+}
+
+fn scope_detail(action: &RollbackAction) -> String {
+    match action {
+        RollbackAction::RegistryFiles { files, .. } => {
+            format!("scope=registry:{} key(s)", files.len())
+        }
+        RollbackAction::Dns { adapters } => format!("scope=dns:{} adapter(s)", adapters.len()),
+        RollbackAction::FirewallConfig { .. } => "scope=firewall:full configuration".to_string(),
+        RollbackAction::Defender { .. } => {
+            "scope=defender:realtime,cloud,samples (only these three settings)".to_string()
+        }
+        RollbackAction::DpiService { remove, start, .. } => format!(
+            "scope=xecdi:service remove={remove} start={start} (network settings untouched)"
+        ),
+        RollbackAction::DpiDriver { remove, .. } => {
+            format!("scope=xecdi:driver remove={remove} (DNS, firewall and Defender untouched)")
+        }
+        RollbackAction::CleanupFiles { count, .. } => format!(
+            "scope=cleanup:backup {count} file(s) (restored from quarantine to original paths)"
+        ),
+        RollbackAction::RegistryValues { entries } => {
+            format!("scope=personalization:{} registry value(s)", entries.len())
+        }
+    }
+}
+
+pub fn rollback_one(storage: &Storage, id: &str) -> ApiResult<String> {
+    rollback_one_with(storage, id, |action| execute_action(action, storage))
+}
+
+fn rollback_one_with<F>(storage: &Storage, id: &str, execute: F) -> ApiResult<String>
+where
+    F: FnOnce(&RollbackAction) -> ApiResult<String>,
+{
+    let _guard = storage.begin_rollback()?;
+    rollback_one_locked(storage, id, execute)
+}
+
+fn rollback_one_locked<F>(storage: &Storage, id: &str, execute: F) -> ApiResult<String>
+where
+    F: FnOnce(&RollbackAction) -> ApiResult<String>,
+{
+    let action = storage
+        .rollback_for(id)
+        .ok_or_else(|| ApiError::new("no_backup", "Bu işlem için geri alma verisi bulunamadı."))?;
+    let source = storage
+        .entry(id)
+        .ok_or_else(|| ApiError::new("no_history", "Bu işlem için geçmiş kaydı bulunamadı."))?;
+    // A rollback is applied at most once. The recovery data itself is kept so
+    // the operation can still be audited; the history flag is the source of
+    // truth for "already undone".
+    if source.undone {
+        return Err(ApiError::new(
+            "already_undone",
+            "Bu işlem zaten geri alınmış. Tekrar geri alınamaz.",
+        ));
+    }
+
+    match execute(&action) {
+        Ok(output) => {
+            storage.mark_undone(id)?;
+            let entry = HistoryEntry::new(
+                "op.rollback",
+                "system",
+                format!("Rollback completed for {id}"),
+                "safe",
+            )
+            .details(vec![
+                format!("source={id}"),
+                "status=success".to_string(),
+                format!("admin={}", action.requires_admin()),
+                scope_detail(&action),
+            ]);
+            if let Err(error) = storage.record(entry, None) {
+                eprintln!(
+                    "WinCore X rollback history could not be written: {}",
+                    error.message
+                );
+            }
+            Ok(if output.trim().is_empty() {
+                "Geri alma tamamlandı.".to_string()
+            } else {
+                output
+            })
+        }
+        Err(error) => {
+            // The restore failed, so the operation is still undoable. Record a
+            // failure entry (never mark it undone) and keep the recovery data
+            // so the user can retry.
+            let entry = HistoryEntry::new(
+                "op.rollback_failed",
+                "system",
+                format!("Rollback failed for {id}"),
+                "attention",
+            )
+            .details(vec![
+                format!("source={id}"),
+                "status=failed".to_string(),
+                format!("error={}", error.message),
+                scope_detail(&action),
+            ]);
+            if let Err(record_error) = storage.record(entry, None) {
+                eprintln!(
+                    "WinCore X rollback failure history could not be written: {}",
+                    record_error.message
+                );
+            }
+            Err(error)
+        }
+    }
 }
 
 pub fn rollback_all(storage: &Storage) -> ApiResult<String> {
+    rollback_all_with(storage, |action| execute_action(action, storage))
+}
+
+fn rollback_all_with<F>(storage: &Storage, mut execute: F) -> ApiResult<String>
+where
+    F: FnMut(&RollbackAction) -> ApiResult<String>,
+{
+    let _guard = storage.begin_rollback()?;
     let entries = storage.history();
     let pending = entries
         .into_iter()
@@ -98,7 +217,7 @@ pub fn rollback_all(storage: &Storage) -> ApiResult<String> {
     let mut lines = Vec::new();
     let mut failures = 0u32;
     for entry in pending {
-        match rollback_one(storage, &entry.id) {
+        match rollback_one_locked(storage, &entry.id, &mut execute) {
             Ok(_) => lines.push(format!("OK: {}", entry.operation)),
             Err(error) => {
                 failures += 1;
@@ -148,4 +267,236 @@ try {{
         output,
         started.elapsed().as_millis() as u64,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use uuid::Uuid;
+
+    fn test_storage() -> (Storage, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("wincorex-rollback-test-{}", Uuid::new_v4()));
+        let storage = Storage::test_instance(dir.clone()).expect("test storage");
+        (storage, dir)
+    }
+
+    fn seed(storage: &Storage) -> String {
+        let entry = HistoryEntry::new("op.test", "system", "test operation", "safe");
+        let id = entry.id.clone();
+        storage
+            .record(
+                entry,
+                Some(RollbackAction::Defender {
+                    realtime: true,
+                    cloud: 2,
+                    samples: 1,
+                }),
+            )
+            .expect("seed history");
+        id
+    }
+
+    fn cleanup(dir: &PathBuf) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn successful_rollback_marks_undone_and_preserves_recovery_data() {
+        let (storage, dir) = test_storage();
+        let id = seed(&storage);
+
+        let result = rollback_one_with(&storage, &id, |_| Ok("restored".to_string()));
+        assert!(result.is_ok(), "rollback should succeed");
+
+        let source = storage.entry(&id).expect("source entry");
+        assert!(source.undone, "successful rollback must set undone");
+        assert!(
+            storage.rollback_for(&id).is_some(),
+            "recovery data must be preserved after a successful rollback"
+        );
+
+        let history = storage.history();
+        let success = history
+            .iter()
+            .find(|entry| entry.operation == "op.rollback")
+            .expect("success history entry");
+        assert!(!success.undone);
+        assert!(success.details.iter().any(|item| item == "status=success"));
+        assert!(
+            success
+                .details
+                .iter()
+                .any(|item| item.starts_with("scope=defender")),
+            "defender scope must be reported to the user"
+        );
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn failed_rollback_is_recorded_and_remains_retryable() {
+        let (storage, dir) = test_storage();
+        let id = seed(&storage);
+
+        let first = rollback_one_with(&storage, &id, |_| {
+            Err(ApiError::new("command_failed", "restore failed"))
+        });
+        assert!(first.is_err(), "failed restore must return an error");
+
+        let source = storage.entry(&id).expect("source entry");
+        assert!(
+            !source.undone,
+            "failed rollback must not mark the operation undone"
+        );
+        assert!(
+            storage.rollback_for(&id).is_some(),
+            "failed rollback must keep recovery data for retry"
+        );
+
+        let failure = storage
+            .history()
+            .into_iter()
+            .find(|entry| entry.operation == "op.rollback_failed")
+            .expect("failure history entry");
+        assert_eq!(failure.risk, "attention");
+        assert!(failure
+            .details
+            .iter()
+            .any(|item| item.contains("restore failed")));
+
+        // Retry after the failure must be allowed and succeed.
+        let second = rollback_one_with(&storage, &id, |_| Ok("ok".to_string()));
+        assert!(second.is_ok(), "retry should succeed");
+        assert!(storage.entry(&id).expect("source entry").undone);
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn repeated_rollback_for_same_id_is_blocked() {
+        let (storage, dir) = test_storage();
+        let id = seed(&storage);
+        let calls = AtomicUsize::new(0);
+
+        rollback_one_with(&storage, &id, |_| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok("ok".to_string())
+        })
+        .expect("first rollback");
+
+        let error = rollback_one_with(&storage, &id, |_| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok("ok".to_string())
+        })
+        .expect_err("second rollback must be blocked");
+
+        assert_eq!(error.code, "already_undone");
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "restore must run once");
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn concurrent_rollback_calls_apply_the_operation_once() {
+        let (storage, dir) = test_storage();
+        let id = seed(&storage);
+        let storage = Arc::new(storage);
+        let calls = Arc::new(AtomicUsize::new(0));
+
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let storage = Arc::clone(&storage);
+            let calls = Arc::clone(&calls);
+            let id = id.clone();
+            handles.push(std::thread::spawn(move || {
+                rollback_one_with(&storage, &id, |_| {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                    Ok("ok".to_string())
+                })
+            }));
+        }
+
+        let results = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("thread"))
+            .collect::<Vec<_>>();
+        let successes = results.iter().filter(|result| result.is_ok()).count();
+
+        assert_eq!(successes, 1, "exactly one concurrent rollback may win");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(storage.rollback_for(&id).is_some());
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn rollback_all_and_rollback_one_do_not_conflict() {
+        let (storage, dir) = test_storage();
+        let first_id = seed(&storage);
+        let second_id = seed(&storage);
+        let storage = Arc::new(storage);
+        let calls = Arc::new(AtomicUsize::new(0));
+
+        let one_storage = Arc::clone(&storage);
+        let one_calls = Arc::clone(&calls);
+        let one_id = first_id.clone();
+        let one = std::thread::spawn(move || {
+            rollback_one_with(&one_storage, &one_id, |_| {
+                one_calls.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                Ok("ok".to_string())
+            })
+        });
+
+        let all_storage = Arc::clone(&storage);
+        let all_calls = Arc::clone(&calls);
+        let all = std::thread::spawn(move || {
+            rollback_all_with(&all_storage, |_| {
+                all_calls.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                Ok("ok".to_string())
+            })
+        });
+
+        let one_result = one.join().expect("one thread");
+        let all_result = all.join().expect("all thread");
+        assert!(
+            one_result.is_ok() || all_result.is_ok(),
+            "at least one rollback path must complete"
+        );
+
+        assert!(storage.entry(&first_id).expect("first").undone);
+        assert!(storage.entry(&second_id).expect("second").undone);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "each source operation must be restored exactly once"
+        );
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn history_and_rollback_files_stay_consistent() {
+        let (storage, dir) = test_storage();
+        let id = seed(&storage);
+        rollback_one_with(&storage, &id, |_| Ok("ok".to_string())).expect("rollback");
+
+        let history_text = std::fs::read_to_string(dir.join("history.json")).expect("history file");
+        let rollback_text =
+            std::fs::read_to_string(dir.join("rollbacks.json")).expect("rollbacks file");
+        let history: Vec<HistoryEntry> = serde_json::from_str(&history_text).expect("history json");
+        let rollbacks: HashMap<String, RollbackAction> =
+            serde_json::from_str(&rollback_text).expect("rollbacks json");
+
+        assert!(history.iter().any(|entry| entry.id == id && entry.undone));
+        assert!(rollbacks.contains_key(&id));
+
+        cleanup(&dir);
+    }
 }

@@ -3,13 +3,27 @@ use crate::powershell::run_script;
 use crate::types::ToolResult;
 use std::time::Instant;
 
+/// Whitelist of allowed system tool identifiers.
+/// Only these values can be passed from the frontend via run_system_tool.
+/// Any other value will be rejected to prevent command injection.
+fn is_allowed_tool_id(id: &str) -> bool {
+    matches!(id, "activation" | "sfc" | "dism" | "update")
+}
+
 pub fn run(id: &str) -> ApiResult<ToolResult> {
+    // Validate id against whitelist before any processing
+    if !is_allowed_tool_id(id) {
+        return Err(ApiError::validation(
+            "Yetkisiz sistem aracı erişimi denendi.",
+        ));
+    }
+
     match id {
         "activation" => activation(),
         "sfc" => sfc(),
         "dism" => dism(),
         "update" => update_status(),
-        _ => Err(ApiError::validation("Bilinmeyen sistem aracı.")),
+        _ => Err(ApiError::validation("Bilinmeyen sistem aracı.")), // Should not reach here due to whitelist check above
     }
 }
 
@@ -100,7 +114,7 @@ if ($service) {
 } else {
   $lines += 'Windows Update hizmeti bulunamadı.'
 }
-$recent = @(Get-HotFix -ErrorAction SilentlyContinue | Sort-Object InstalledOn -Descending | Select-Object -First 5)
+$recent = @(Get-HotFix -ErrorAction SilentlyContinue | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 5)
 if ($recent.Count -gt 0) {
   $lines += ''
   $lines += 'Son yüklenen güncellemeler:'

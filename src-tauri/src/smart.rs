@@ -52,7 +52,7 @@ fn suggestion(
 pub fn analyze(monitor: &SystemMonitor, portable: bool) -> ApiResult<SmartAnalysis> {
     let snapshot = monitor.snapshot(portable)?;
     let sizes = cleanup::measure();
-    let startup = crate::startup::counts();
+    let startup = crate::startup_features::counts();
     let visual_mode = tweaks::visual_mode().unwrap_or_else(|_| "default".to_string());
 
     let mut suggestions = Vec::new();
@@ -222,7 +222,25 @@ pub fn apply(
                 .iter()
                 .map(|value| value.to_string())
                 .collect::<Vec<_>>();
-            let result = cleanup::perform(&option_strings, language)?;
+            let entry = HistoryEntry::new(
+                "op.cleanup",
+                "cleanup",
+                format!("Smart cleanup: {id}"),
+                "safe",
+            );
+            let history_id = entry.id.clone();
+            let backup_dir = if backup {
+                Some(storage.backups_dir().join(format!("{history_id}-cleanup")))
+            } else {
+                None
+            };
+            let (result, rollback) = cleanup::perform(
+                &option_strings,
+                backup,
+                backup_dir.as_deref(),
+                language,
+                false,
+            )?;
             total_freed = total_freed.saturating_add(result.freed_bytes);
             total_removed = total_removed.saturating_add(result.removed_files);
             output.push(format!(
@@ -234,18 +252,13 @@ pub fn apply(
                     result.summary.clone()
                 }
             ));
-            let entry = HistoryEntry::new(
-                "op.cleanup",
-                "cleanup",
-                format!("Smart cleanup: {id}"),
-                "safe",
-            )
-            .details(vec![
+            let entry = entry.details(vec![
                 format!("options={}", options.join(",")),
                 format!("freed_bytes={}", result.freed_bytes),
                 format!("removed_files={}", result.removed_files),
+                format!("backup={}", result.backup),
             ]);
-            storage.record(entry, None)?;
+            storage.record(entry, rollback)?;
         } else if id == "memory_pressure" {
             let (memory, trimmed) = crate::system::clean_memory()?;
             output.push(format!(
