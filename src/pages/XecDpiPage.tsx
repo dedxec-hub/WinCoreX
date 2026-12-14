@@ -361,6 +361,37 @@ export function XecDpiPage({ section }: { section: string }) {
     }
   };
 
+  const seedHostlistAndStart = async () => {
+    if (!status) return;
+    setBusy("seed");
+    let seeded = false;
+    try {
+      const saved = await api.seedDpiHostlist();
+      setLists(saved);
+      setHostText(saved.hostlist.join("\n"));
+      await loadLogs();
+      seeded = saved.effective_count > 0;
+      if (seeded) {
+        toast.success(t("xecdi.seedHostlist"), t("xecdi.seedHostlistDone"));
+      } else {
+        toast.error(t("error.prefix"), t("xecdi.emptyGoodbyeHostlist"));
+      }
+    } catch (error) {
+      const normalized = normalizeError(error);
+      toast.error(t("error.prefix"), normalized.detail || normalized.message);
+    } finally {
+      setBusy(null);
+    }
+    if (!seeded) return;
+    await runConfirmed(
+      "start",
+      t("xecdi.start"),
+      t("xecdi.startDesc"),
+      t("xecdi.startImpact"),
+      api.startDpi,
+    );
+  };
+
   const startStop = () => {
     if (!status) return;
     if (status.running) {
@@ -378,7 +409,8 @@ export function XecDpiPage({ section }: { section: string }) {
       return;
     }
     if (config.engine === "goodbyedpi" && config.filter === "hostlist" && (lists?.effective_count ?? 0) === 0) {
-      toast.error(t("error.prefix"), t("xecdi.emptyGoodbyeHostlist"));
+      // No manual Notepad trip: seed the defaults, then run the normal Start flow.
+      void seedHostlistAndStart();
       return;
     }
     void runConfirmed(
@@ -565,8 +597,26 @@ export function XecDpiPage({ section }: { section: string }) {
               </p>
               {!status.running && emptyGoodbyeHostlist && (
                 <div className="mt-4 max-w-[560px] text-left">
-                  <InlineNotice tone="warning" icon={<AlertTriangle size={14} />} title={t("xecdi.emptyGoodbyeHostlist")}>
-                    {lists?.hostlist_path ?? ""}
+                  <InlineNotice
+                    tone="warning"
+                    icon={<AlertTriangle size={14} />}
+                    title={t("xecdi.emptyGoodbyeHostlist")}
+                    action={
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<ListChecks size={13} />}
+                        loading={busy === "seed"}
+                        disabled={busy !== null}
+                        onClick={() => void seedHostlistAndStart()}
+                      >
+                        {t("xecdi.seedHostlist")}
+                      </Button>
+                    }
+                  >
+                    <span className="break-all font-mono text-[10.5px]">
+                      {lists?.hostlist_path ?? ""}
+                    </span>
                   </InlineNotice>
                 </div>
               )}
@@ -578,7 +628,7 @@ export function XecDpiPage({ section }: { section: string }) {
                   className="min-w-[220px] !h-12 text-[13px]"
                   icon={status.running ? <Square size={16} /> : <Play size={16} />}
                   loading={busy === "start" || busy === "stop"}
-                  disabled={busy !== null || (!status.running && (!status.engine_available || emptyGoodbyeHostlist))}
+                  disabled={busy !== null || (!status.running && !status.engine_available)}
                   onClick={startStop}
                 >
                   {status.running ? t("xecdi.stop") : t("xecdi.start")}

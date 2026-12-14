@@ -1,6 +1,6 @@
 [package]
 name = "wincorex"
-version = "0.78.43"
+version = "0.78.44"
 description = "WinCore X - Windows system control center"
 authors = ["WinCore X"]
 edition = "2021"

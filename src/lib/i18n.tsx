@@ -1618,8 +1618,16 @@ const dictionary: Record<string, Entry> = {
     en: "One domain per line. Used in hostlist mode; subdomains also match.",
   },
   "xecdi.emptyGoodbyeHostlist": {
-    tr: "GoodbyeDPI hostlist modu için etkin alan adı yok. Hostlist'e geçerli bir alan adı ekleyip kaydedin veya filtreyi Tümü olarak değiştirin.",
-    en: "GoodbyeDPI hostlist mode has no effective domains. Add and save a valid domain, or change the filter to All.",
+    tr: "GoodbyeDPI hostlist modu için etkin alan adı yok. Varsayılan alan adlarını yazıp başlatmak için aşağıdaki düğmeyi kullanın veya filtreyi Tümü olarak değiştirin.",
+    en: "No effective domains for GoodbyeDPI hostlist mode. Use the button below to write the default domains and start, or switch the filter to All.",
+  },
+  "xecdi.seedHostlist": {
+    tr: "Otomatik oluştur ve başlat",
+    en: "Create and start",
+  },
+  "xecdi.seedHostlistDone": {
+    tr: "Varsayılan alan adları (Discord, Roblox ve diğerleri) hostlist dosyasına yazıldı.",
+    en: "Default domains (Discord, Roblox and others) were written to the hostlist file.",
   },
   "xecdi.excludelistDesc": {
     tr: "Hostlist'ten çıkarılacak alan adları. Etkin liste oluşturulurken uygulanır.",

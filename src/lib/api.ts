@@ -175,6 +175,7 @@ export const api = {
   dpiLists: () => invoke<DpiLists>("get_dpi_lists"),
   saveDpiLists: (hostlist: string[], excludelist: string[]) =>
     invoke<DpiLists>("save_dpi_lists", { hostlist, excludelist }),
+  seedDpiHostlist: () => invoke<DpiLists>("seed_dpi_hostlist"),
   dpiLogs: () => invoke<DpiLogs>("get_dpi_logs"),
   clearDpiLogs: () => invoke<void>("clear_dpi_logs"),
   installDpiService: (consent: boolean) =>

@@ -41,6 +41,77 @@ const DEFAULT_HOSTS: &[&str] = &[
     "cloudflare-ech.com",
 ];
 
+/// Tauri derives `resource_dir()` from a canonicalized `current_exe()`, so on
+/// Windows it comes back as a verbatim path (`\\?\C:\Program Files\...`).
+/// Zapret2's Lua loader rejects that prefix (`bad file '\\?\...'`) and PowerShell
+/// native commands round-trip it inconsistently, so every path handed to an
+/// engine, a service definition or a script is normalized first.
+fn plain_path(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+fn plain_text(path: &Path) -> String {
+    plain_path(path).to_string_lossy().to_string()
+}
+
+/// First-run hostlist seed. GoodbyeDPI's hostlist mode needs at least one
+/// effective domain, so the list is created populated instead of forcing the
+/// user to hand-edit a file under AppData before Start works.
+fn default_host_domains() -> Vec<String> {
+    let mut hosts: Vec<String> = DEFAULT_HOSTS.iter().map(|host| (*host).to_string()).collect();
+    hosts.sort();
+    hosts.dedup();
+    hosts
+}
+
+/// Fail-closed engine layout check shared by start, restart and driver install.
+/// A missing `zapret-lib.lua` used to surface as an opaque Lua error from
+/// `winws2.exe`; here it stops before anything is spawned.
+fn verify_engine_layout(engine: &Engine) -> ApiResult<()> {
+    if !engine.dir.is_dir() {
+        return Err(ApiError::new(
+            "engine_dir_missing",
+            format!(
+                "{} motor çalışma dizini erişilebilir değil: {}",
+                engine.kind.label(),
+                plain_text(&engine.dir)
+            ),
+        ));
+    }
+    if !engine.exe.is_file() {
+        return Err(ApiError::new(
+            "engine_missing",
+            format!(
+                "{} motor yürütülebilir dosyası bulunamadı: {}",
+                engine.kind.label(),
+                plain_text(&engine.exe)
+            ),
+        ));
+    }
+    if engine.kind == EngineKind::Zapret2 {
+        for lua in ["zapret-lib.lua", "zapret-antidpi.lua", "zapret-auto.lua"] {
+            let path = engine.dir.join("lua").join(lua);
+            if !path.is_file() {
+                return Err(ApiError::new(
+                    "zapret_lua_missing",
+                    format!(
+                        "Zapret2 Lua başlatma dosyası eksik: {}. Kurulum veya portable paket bütünlüğünü doğrulayın (xecdi/zapret/lua).",
+                        plain_text(&path)
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EngineKind {
     Zapret2,
@@ -338,6 +409,9 @@ fn active_state_path(storage: &Storage) -> ApiResult<PathBuf> {
 fn engine_candidate_dirs(app: &AppHandle) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Ok(resources) = app.path().resource_dir() {
+        // resource_dir() is a verbatim `\\?\` path on Windows; normalize it once
+        // here so every engine path built from it is engine-safe.
+        let resources = plain_path(&resources);
         dirs.push(resources.join("xecdi"));
         dirs.push(resources.join("xecdi").join("zapret"));
         dirs.push(resources.join("resources").join("xecdi"));
@@ -345,8 +419,9 @@ fn engine_candidate_dirs(app: &AppHandle) -> Vec<PathBuf> {
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
+            let parent = plain_path(parent);
             let bases = [
-                parent.to_path_buf(),
+                parent.clone(),
                 parent.join("resources"),
                 parent.join("..").join("resources"),
             ];
@@ -391,6 +466,8 @@ fn read_manifest(dir: &Path, fallback: (&str, &str, &str)) -> (String, String, S
 }
 
 fn engine_in_dir(kind: EngineKind, dir: &Path) -> Option<Engine> {
+    let dir = plain_path(dir);
+    let dir = dir.as_path();
     let (exe, required): (PathBuf, Vec<PathBuf>) = match kind {
         EngineKind::GoodbyeDpi => (
             dir.join("goodbyedpi.exe"),
@@ -676,11 +753,19 @@ fn read_list(path: &Path) -> ApiResult<Vec<String>> {
 }
 
 fn ensure_list_files(storage: &Storage) -> ApiResult<()> {
-    for path in [hostlist_path(storage)?, excludelist_path(storage)?] {
-        if !path.exists() {
-            fs::write(&path, b"")
-                .map_err(|error| ApiError::io(format!("{}: {error}", path.display())))?;
-        }
+    let hostlist = hostlist_path(storage)?;
+    let excludelist = excludelist_path(storage)?;
+    // First run: seed the hostlist with the bundled defaults instead of an empty
+    // file. Hostlist mode has nothing to match with zero domains, and asking the
+    // user to open %APPDATA%\com.wincorex.app\xecdi\hostlist.txt in Notepad just
+    // to press Start is not a workflow.
+    if !hostlist.exists() {
+        write_list(&hostlist, &default_host_domains())?;
+    }
+    if !excludelist.exists() {
+        write_list(&excludelist, &[])?;
+    }
+    for path in [hostlist, excludelist] {
         if !path.is_file() {
             return Err(ApiError::io(format!(
                 "Liste yolu normal bir dosya değil: {}",
@@ -775,6 +860,7 @@ fn build_args_for(
     engine: &Engine,
     config: &DpiConfig,
 ) -> ApiResult<Vec<String>> {
+    verify_engine_layout(engine)?;
     let mut strategy = strategy_for(engine.kind, config)?;
     match engine.kind {
         EngineKind::Zapret2 => {
@@ -789,15 +875,15 @@ fn build_args_for(
                 if !exclude.exists() {
                     write_list(&exclude, &[])?;
                 }
-                args.push(format!("--hostlist-exclude={}", exclude.display()));
+                args.push(format!("--hostlist-exclude={}", plain_text(&exclude)));
             }
             args.append(&mut strategy);
             for lua in ["zapret-lib.lua", "zapret-antidpi.lua", "zapret-auto.lua"] {
-                args.push(format!("--lua-init=@{}", lua_dir.join(lua).display()));
+                args.push(format!("--lua-init=@{}", plain_text(&lua_dir.join(lua))));
             }
             if config.filter == "hostlist" {
                 let auto = ensure_autohostlist(storage)?;
-                args.push(format!("--hostlist-auto={}", auto.display()));
+                args.push(format!("--hostlist-auto={}", plain_text(&auto)));
             }
             Ok(args)
         }
@@ -806,7 +892,7 @@ fn build_args_for(
                 let include_defaults = config.strategy_id == "discord";
                 let (path, _) = write_effective_blacklist(storage, include_defaults)?;
                 strategy.push("--blacklist".to_string());
-                strategy.push(path.to_string_lossy().to_string());
+                strategy.push(plain_text(&path));
             }
             Ok(strategy)
         }
@@ -814,7 +900,7 @@ fn build_args_for(
 }
 
 fn service_bin_path(engine: &Engine, args: &[String]) -> String {
-    let mut parts = vec![format!("\"{}\"", engine.exe.display())];
+    let mut parts = vec![format!("\"{}\"", plain_text(&engine.exe))];
     for arg in args {
         if arg.contains(' ') {
             parts.push(format!("\"{arg}\""));
@@ -969,7 +1055,7 @@ fn service_owned(service: &RawService, engine: Option<&Engine>) -> bool {
     let Some(engine) = engine else {
         return false;
     };
-    let exe = engine.exe.to_string_lossy().to_lowercase();
+    let exe = plain_text(&engine.exe).to_lowercase();
     !exe.is_empty() && service.path.to_lowercase().contains(&exe)
 }
 
@@ -1064,7 +1150,7 @@ pub fn status(app: &AppHandle, storage: &Storage) -> ApiResult<DpiStatus> {
             EngineKind::GoodbyeDpi => goodbye.as_ref(),
         };
         let exe_lower = engine
-            .map(|engine| engine.exe.to_string_lossy().to_lowercase())
+            .map(|engine| plain_text(&engine.exe).to_lowercase())
             .unwrap_or_default();
         let path_matches = !process.path.is_empty()
             && !exe_lower.is_empty()
@@ -1239,7 +1325,7 @@ pub fn status(app: &AppHandle, storage: &Storage) -> ApiResult<DpiStatus> {
             EngineKind::GoodbyeDpi => goodbye.as_ref(),
         };
         let exe_lower = engine
-            .map(|engine| engine.exe.to_string_lossy().to_lowercase())
+            .map(|engine| plain_text(&engine.exe).to_lowercase())
             .unwrap_or_default();
         if path_mismatch(&process.path, &exe_lower) {
             conflicts.push(DpiConflict {
@@ -1274,7 +1360,7 @@ pub fn status(app: &AppHandle, storage: &Storage) -> ApiResult<DpiStatus> {
         engine_version: selected_engine_status.version,
         engine_dir: selected_engine
             .as_ref()
-            .map(|engine| engine.dir.to_string_lossy().to_string())
+            .map(|engine| plain_text(&engine.dir))
             .unwrap_or_default(),
         engine_source: selected_engine_status.source,
         engine_license: selected_engine_status.license,
@@ -1327,9 +1413,9 @@ pub fn lists(storage: &Storage) -> ApiResult<DpiLists> {
         hostlist,
         excludelist,
         effective_count: effective.len(),
-        hostlist_path: hostlist_path(storage)?.to_string_lossy().to_string(),
-        excludelist_path: excludelist_path(storage)?.to_string_lossy().to_string(),
-        effective_path: effective_path(storage)?.to_string_lossy().to_string(),
+        hostlist_path: plain_text(&hostlist_path(storage)?),
+        excludelist_path: plain_text(&excludelist_path(storage)?),
+        effective_path: plain_text(&effective_path(storage)?),
     })
 }
 
@@ -1378,6 +1464,32 @@ pub fn save_lists(
     );
     storage.record(entry, None)?;
     Ok(result)
+}
+
+/// Seeds the hostlist with the bundled defaults when it has no effective
+/// domains, then returns the refreshed lists. Exposed to the UI so the warning
+/// card can offer one click instead of a Notepad detour.
+pub fn seed_hostlist(storage: &Storage) -> ApiResult<DpiLists> {
+    ensure_list_files(storage)?;
+    let effective = effective_domains(storage, false)?;
+    if effective.is_empty() {
+        write_list(&hostlist_path(storage)?, &default_host_domains())?;
+        match write_effective_blacklist(storage, false) {
+            Ok(_) => {}
+            Err(error) if error.code == "empty_blacklist" => {}
+            Err(error) => return Err(error),
+        }
+        let _ = ensure_autohostlist(storage);
+        append_log(
+            storage,
+            "INFO",
+            &format!(
+                "Varsayılan hostlist alan adları yazıldı: {}",
+                DEFAULT_HOSTS.len()
+            ),
+        );
+    }
+    lists(storage)
 }
 
 pub fn save_config(storage: &Storage, config: DpiConfig) -> ApiResult<DpiConfig> {
@@ -1609,11 +1721,11 @@ if (-not $driverService -or $driverService.Status -ne 'Running') {{
 "pid=$($p.Id)"
 "#,
         args = args_literal,
-        exe = quote_ps(&engine.exe.to_string_lossy()),
-        dir = quote_ps(&engine.dir.to_string_lossy()),
-        stdout = quote_ps(&stdout.to_string_lossy()),
-        stderr = quote_ps(&stderr.to_string_lossy()),
-        pid_file = quote_ps(&pid_file.to_string_lossy()),
+        exe = quote_ps(&plain_text(&engine.exe)),
+        dir = quote_ps(&plain_text(&engine.dir)),
+        stdout = quote_ps(&plain_text(&stdout)),
+        stderr = quote_ps(&plain_text(&stderr)),
+        pid_file = quote_ps(&plain_text(&pid_file)),
         driver = quote_ps(driver),
         label = engine.kind.label(),
     );
@@ -1662,8 +1774,8 @@ foreach ($proc in $procs) {{
 Remove-Item -LiteralPath {pid_file} -Force -ErrorAction SilentlyContinue
 "stopped=$($stopped -join ',')"
 "#,
-        exe = quote_ps(&engine.exe.to_string_lossy()),
-        pid_file = quote_ps(&pid_file.to_string_lossy()),
+        exe = quote_ps(&plain_text(&engine.exe)),
+        pid_file = quote_ps(&plain_text(&pid_file)),
         name = engine.kind.process_name(),
     );
     let output = run_script(&script, true, 60)?;
@@ -1684,7 +1796,7 @@ fn cleanup_conflicts(app: &AppHandle, target: EngineKind) -> ApiResult<String> {
         EngineKind::GoodbyeDpi => EngineKind::Zapret2,
     };
     let other_exe = find_engine(app, other_kind)
-        .map(|engine| engine.exe.to_string_lossy().to_string())
+        .map(|engine| plain_text(&engine.exe))
         .unwrap_or_default();
     let non_target_driver = match target {
         EngineKind::Zapret2 => "WinDivert1.4",
@@ -2184,8 +2296,8 @@ if (-not $p.HasExited) {{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyCon
 Remove-Item $out,$err -Force -ErrorAction SilentlyContinue
 $text
 "#,
-            exe = quote_ps(&exe.to_string_lossy()),
-            dir = quote_ps(&working_dir.to_string_lossy()),
+            exe = quote_ps(&plain_text(exe)),
+            dir = quote_ps(&plain_text(working_dir)),
         ),
         EngineKind::Zapret2 => format!(
             r#"
@@ -2259,8 +2371,8 @@ if (-not $p.HasExited) {{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyCon
 Remove-Item $out,$err -Force -ErrorAction SilentlyContinue
 $text
 "#,
-            exe = quote_ps(&exe.to_string_lossy()),
-            dir = quote_ps(&working_dir.to_string_lossy()),
+            exe = quote_ps(&plain_text(&exe)),
+            dir = quote_ps(&plain_text(&working_dir)),
         ),
     }
 }
@@ -2290,38 +2402,7 @@ pub fn install_driver(app: &AppHandle, storage: &Storage, consent: bool) -> ApiR
     // Pre-flight: motor dosyalarının varlığını ve erişilebilirliğini Rust tarafında doğrula.
     // Bu, PowerShell'e gitmeden önce erken hata bildirimi sağlar ve kullanıcıya
     // eksik dosya / çalışma dizini sorunlarını açıkça iletir.
-    if !engine.exe.is_file() {
-        return Err(ApiError::new(
-            "engine_missing",
-            format!(
-                "{} motor yürütülebilir dosyası bulunamadı: {}",
-                kind.label(),
-                engine.exe.display()
-            ),
-        ));
-    }
-    if !engine.dir.is_dir() {
-        return Err(ApiError::new(
-            "engine_dir_missing",
-            format!(
-                "{} motor çalışma dizini erişilebilir değil: {}",
-                kind.label(),
-                engine.dir.display()
-            ),
-        ));
-    }
-    if kind == EngineKind::Zapret2 {
-        let lua_dir = engine.dir.join("lua");
-        for lua_file in ["zapret-lib.lua", "zapret-antidpi.lua"] {
-            let lua_path = lua_dir.join(lua_file);
-            if !lua_path.is_file() {
-                return Err(ApiError::new(
-                    "zapret_lua_missing",
-                    format!("Zapret2 Lua dosyası eksik: {}", lua_path.display()),
-                ));
-            }
-        }
-    }
+    verify_engine_layout(&engine)?;
 
     let current = status(app, storage)?;
     if current.service_installed && !current.service_owned {
@@ -2394,7 +2475,7 @@ pub fn remove_driver(app: &AppHandle, storage: &Storage, consent: bool) -> ApiRe
             .to_string(),
         Some(RollbackAction::DpiDriver {
             remove: false,
-            exe_path: Some(engine.exe.to_string_lossy().to_string()),
+            exe_path: Some(plain_text(&engine.exe)),
         }),
     )
 }
@@ -2417,10 +2498,10 @@ pub fn cleanup(app: &AppHandle, storage: &Storage, consent: bool) -> ApiResult<T
         let _ = kind;
     }
     let zapret_exe = find_engine(app, EngineKind::Zapret2)
-        .map(|engine| engine.exe.to_string_lossy().to_string())
+        .map(|engine| plain_text(&engine.exe))
         .unwrap_or_default();
     let goodbye_exe = find_engine(app, EngineKind::GoodbyeDpi)
-        .map(|engine| engine.exe.to_string_lossy().to_string())
+        .map(|engine| plain_text(&engine.exe))
         .unwrap_or_default();
     let script = format!(
         r#"
@@ -2658,8 +2739,8 @@ foreach ($candidate in $candidates) {{
 @($results) | ConvertTo-Json -Compress
 "#,
         candidates = candidate_lines,
-        exe = quote_ps(&engine.exe.to_string_lossy()),
-        dir = quote_ps(&engine.dir.to_string_lossy()),
+        exe = quote_ps(&plain_text(&engine.exe)),
+        dir = quote_ps(&plain_text(&engine.dir)),
         driver = quote_ps(driver),
         label = kind.label(),
         url = quote_ps(url),
@@ -2805,22 +2886,136 @@ mod tests {
         }
     }
 
+    /// Engine directory with the files `verify_engine_layout` requires, so tests
+    /// that build real arguments are not rejected by the pre-flight check.
+    fn goodbye_engine_with_layout() -> Engine {
+        let dir = std::env::temp_dir().join(format!(
+            "wincorex-dpi-engine-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("goodbyedpi.exe"), b"stub").unwrap();
+        goodbye_engine(dir)
+    }
+
+    /// Zapret2 engine directory including `lua/zapret-*.lua`.
+    fn zapret_engine_with_layout(prefix: &str) -> Engine {
+        let dir = std::env::temp_dir().join(format!(
+            "wincorex-dpi-zapret-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(dir.join("lua")).unwrap();
+        fs::write(dir.join("winws2.exe"), b"stub").unwrap();
+        for lua in ["zapret-lib.lua", "zapret-antidpi.lua", "zapret-auto.lua"] {
+            fs::write(dir.join("lua").join(lua), b"-- stub").unwrap();
+        }
+        let dir = PathBuf::from(format!("{prefix}{}", dir.display()));
+        Engine {
+            kind: EngineKind::Zapret2,
+            exe: dir.join("winws2.exe"),
+            dir,
+            version: "test".to_string(),
+            source: String::new(),
+            license: String::new(),
+        }
+    }
+
     #[test]
-    fn dpi_lists_create_missing_files_without_inventing_entries() {
+    fn dpi_lists_seed_default_hosts_on_first_run() {
         let storage = test_storage();
         let paths = lists(&storage).unwrap();
         assert!(Path::new(&paths.hostlist_path).is_file());
         assert!(Path::new(&paths.excludelist_path).is_file());
-        assert_eq!(paths.effective_count, 0);
-        assert!(read_list(Path::new(&paths.hostlist_path))
+        let hosts = read_list(Path::new(&paths.hostlist_path)).unwrap();
+        assert!(hosts.contains(&"discord.com".to_string()));
+        assert!(hosts.contains(&"roblox.com".to_string()));
+        assert!(hosts.contains(&"rbxcdn.com".to_string()));
+        assert_eq!(paths.effective_count, hosts.len());
+        assert!(read_list(Path::new(&paths.excludelist_path))
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn seed_hostlist_restores_defaults_after_the_list_is_emptied() {
+        let storage = test_storage();
+        save_lists(&storage, Vec::new(), Vec::new()).unwrap();
+        assert_eq!(lists(&storage).unwrap().effective_count, 0);
+
+        let seeded = seed_hostlist(&storage).unwrap();
+        assert_eq!(seeded.effective_count, DEFAULT_HOSTS.len());
+        assert!(seeded.hostlist.contains(&"discord.gg".to_string()));
+        // The effective blacklist GoodbyeDPI consumes is written too.
+        assert!(Path::new(&seeded.effective_path).is_file());
+    }
+
+    #[test]
+    fn plain_path_strips_verbatim_prefixes() {
+        assert_eq!(
+            plain_text(Path::new(r"\\?\C:\Program Files\WinCore X\xecdi\zapret")),
+            r"C:\Program Files\WinCore X\xecdi\zapret"
+        );
+        assert_eq!(
+            plain_text(Path::new(r"\\?\UNC\server\share\xecdi")),
+            r"\\server\share\xecdi"
+        );
+        // A plain path is returned untouched.
+        assert_eq!(
+            plain_text(Path::new(r"C:\Users\Test\xecdi")),
+            r"C:\Users\Test\xecdi"
+        );
+    }
+
+    #[test]
+    fn zapret_arguments_never_carry_the_verbatim_prefix() {
+        let storage = test_storage();
+        let engine = zapret_engine_with_layout(r"\\?\");
+        let config = DpiConfig {
+            engine: "zapret2".to_string(),
+            strategy_id: "iss".to_string(),
+            filter: "hostlist".to_string(),
+            custom_args: Vec::new(),
+            use_blacklist: true,
+        };
+        let args = build_args_for(&storage, &engine, &config).unwrap();
+        assert!(args
+            .iter()
+            .any(|arg| arg.starts_with("--lua-init=@") && arg.ends_with("zapret-lib.lua")));
+        assert!(
+            !args.iter().any(|arg| arg.contains(r"\\?\")),
+            "verbatim prefix leaked into engine arguments: {args:?}"
+        );
+    }
+
+    #[test]
+    fn zapret_preflight_reports_a_missing_lua_library() {
+        let dir = std::env::temp_dir().join(format!(
+            "wincorex-dpi-zapret-broken-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(dir.join("lua")).unwrap();
+        fs::write(dir.join("winws2.exe"), b"stub").unwrap();
+        fs::write(dir.join("lua").join("zapret-antidpi.lua"), b"-- stub").unwrap();
+        let engine = Engine {
+            kind: EngineKind::Zapret2,
+            exe: dir.join("winws2.exe"),
+            dir,
+            version: "test".to_string(),
+            source: String::new(),
+            license: String::new(),
+        };
+        let error = verify_engine_layout(&engine).unwrap_err();
+        assert_eq!(error.code, "zapret_lua_missing");
+        assert!(error.message.contains("zapret-lib.lua"));
+        assert!(error.message.contains("xecdi/zapret/lua"));
     }
 
     #[test]
     fn goodbye_hostlist_mode_rejects_an_empty_effective_list_with_path_detail() {
         let storage = test_storage();
         let lists = lists(&storage).unwrap();
+        // Seeding is a UI action; an explicitly emptied list still fails closed.
+        write_list(&hostlist_path(&storage).unwrap(), &[]).unwrap();
         let config = DpiConfig {
             engine: "goodbyedpi".to_string(),
             strategy_id: "automatic".to_string(),
@@ -2828,8 +3023,7 @@ mod tests {
             custom_args: Vec::new(),
             use_blacklist: true,
         };
-        let error = build_args_for(&storage, &goodbye_engine(PathBuf::from("engine")), &config)
-            .unwrap_err();
+        let error = build_args_for(&storage, &goodbye_engine_with_layout(), &config).unwrap_err();
         assert_eq!(error.code, "empty_blacklist");
         assert!(error.message.contains("en az bir geçerli alan adı"));
         assert!(error.detail.unwrap().contains(&lists.hostlist_path));
@@ -2852,7 +3046,7 @@ mod tests {
             use_blacklist: true,
         };
         let args =
-            build_args_for(&storage, &goodbye_engine(PathBuf::from("engine")), &config).unwrap();
+            build_args_for(&storage, &goodbye_engine_with_layout(), &config).unwrap();
         let blacklist_index = args.iter().position(|arg| arg == "--blacklist").unwrap();
         let effective = PathBuf::from(&args[blacklist_index + 1]);
         assert!(effective.is_file());
@@ -2883,7 +3077,7 @@ mod tests {
             use_blacklist: false,
         };
         let args =
-            build_args_for(&storage, &goodbye_engine(PathBuf::from("engine")), &config).unwrap();
+            build_args_for(&storage, &goodbye_engine_with_layout(), &config).unwrap();
         assert!(!args.iter().any(|arg| arg == "--blacklist"));
     }
 

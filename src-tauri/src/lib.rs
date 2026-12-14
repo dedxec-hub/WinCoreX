@@ -204,6 +204,7 @@ pub fn run() {
             get_dpi_strategies,
             get_dpi_lists,
             save_dpi_lists,
+            seed_dpi_hostlist,
             get_dpi_logs,
             clear_dpi_logs,
             install_dpi_service,
@@ -1002,6 +1003,16 @@ fn save_dpi_lists(
         "save_lists",
         dpi::save_lists(&state.storage, hostlist, excludelist),
     )
+}
+
+#[tauri::command(async)]
+fn seed_dpi_hostlist(state: State<'_, AppState>) -> ApiResult<dpi::DpiLists> {
+    let _operation = state.operations.begin(
+        &["dpi:lists"],
+        "XecDPI varsayılan hostlist yazılıyor",
+        false,
+    )?;
+    track_dpi(&state, "seed_hostlist", dpi::seed_hostlist(&state.storage))
 }
 
 #[tauri::command(async)]
