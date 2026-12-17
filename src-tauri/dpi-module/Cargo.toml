@@ -1,0 +1,6 @@
+[package]
+name = "wincorex-lite-dpi"
+version = "0.1.0"
+description = "DPI engine integration for WinCore X Lite"
+edition = "2021"
+rust-version = "1.77"

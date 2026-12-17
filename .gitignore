@@ -1,0 +1,59 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+src-tauri/target/
+target/
+release/
+portable_verify/
+portable_validation_current/
+WinCore X Lite Portable/
+build_output.txt
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.*
+*.env.local
+*.env.*.local
+
+# Signing material
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Packaged artifacts
+*.exe
+*.msi
+*.nsis.zip
+*.sig
+*.zip
+*.lnk
+
+# Logs
+*.log
+*.tmp
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Scratch
+.tmp-release/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Tauri
+src-tauri/tauri-*.db
