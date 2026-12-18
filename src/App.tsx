@@ -14,8 +14,8 @@ import { ProcessesPage } from "./pages/ProcessesPage";
 const CleanupPage = lazy(() =>
   import("./pages/CleanupPage").then((module) => ({ default: module.CleanupPage })),
 );
-const MemoryPage = lazy(() =>
-  import("./pages/MemoryPage").then((module) => ({ default: module.MemoryPage })),
+const HomePage = lazy(() =>
+  import("./pages/HomePage").then((module) => ({ default: module.HomePage })),
 );
 const StartupPage = lazy(() =>
   import("./pages/StartupPage").then((module) => ({ default: module.StartupPage })),
@@ -41,7 +41,7 @@ function Shell() {
   const { setLanguage, t } = useI18n();
   const { preferences, preferencesReady } = useApp();
   const { success, error } = useToast();
-  const [page, setPage] = useState<PageId>("cleanup");
+  const [page, setPage] = useState<PageId>("home");
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -92,15 +92,15 @@ function Shell() {
           onToggleCollapsed={() => setCollapsed((value) => !value)}
         />
         <main
-          className={`absolute inset-0 overflow-y-auto p-3 ${collapsed ? "pl-14" : "pl-[180px]"}`}
+          className={`absolute inset-0 overflow-y-auto p-3 ${collapsed ? "pl-14" : "pl-[150px]"}`}
         >
           <Suspense fallback={<PageLoader />}>
             {(() => {
               switch (page) {
+                case "home":
+                  return <HomePage />;
                 case "cleanup":
                   return <CleanupPage onNavigate={setPage} />;
-                case "memory":
-                  return <MemoryPage onNavigate={setPage} />;
                 case "startup":
                   return <StartupPage />;
                 case "settings":
@@ -108,7 +108,7 @@ function Shell() {
                 case "processes":
                   return <ProcessesPage onNavigate={setPage} />;
                 default:
-                  return <CleanupPage onNavigate={setPage} />;
+                  return <HomePage />;
               }
             })()}
           </Suspense>

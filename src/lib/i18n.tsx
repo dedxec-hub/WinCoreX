@@ -80,11 +80,28 @@ const trDic: Record<string, string> = {
   // Navigation
   "nav.group.system": "Sistem",
   "nav.group.app": "Uygulama",
+  "nav.home": "Ana Sayfa",
   "nav.pc_hizlandirma": "PC Hızlandırma",
-  "nav.bellek_temizleme": "RAM Temizleyici",
-  "nav.startup_apps": "Başlangıç Uygulamaları",
-  "nav.processes": "Açık Uygulamalar",
+  "nav.temizleme": "Temizleme",
+  "nav.bellek_temizleme": "Bellek Temizleyici",
+  "nav.baslangic": "Başlangıç",
+  "nav.islemler": "İşlemler",
   "nav.settings": "Ayarlar",
+
+  // Home screen
+  "home.bilgisayar_hizlandirma": "Bilgisayar Hızlandırma",
+  "home.ram_kullanimi": "RAM Kullanımı",
+  "home.gecici_dosya": "Geçici Dosyalar",
+  "home.hizlandir": "Hızlandır",
+  "home.freed_toast": "{mb} MB alan açıldı",
+  "home.sistem_durumu": "Sistem Durumu",
+  "home.acik_uygulamalar": "Açık Uygulamalar",
+  "home.derin_temizleme": "Derin Temizleme",
+  "home.baslangic": "Başlangıç",
+  "home.son_kontrol": "Son kontrol",
+  "home.saglikli": "Sistem sağlıklı",
+  "home.uygulama_sayisi": "uygulama çalışıyor",
+  "home.disk_kullanimi": "Disk C: kullanımı",
 
   // Dashboard
   "dashboard.cpu": "İşlemci",
@@ -220,11 +237,28 @@ const enDic: Record<string, string> = {
   // Navigation
   "nav.group.system": "System",
   "nav.group.app": "App",
+  "nav.home": "Home",
   "nav.pc_hizlandirma": "PC Speedup",
+  "nav.temizleme": "Cleanup",
   "nav.bellek_temizleme": "Memory Cleaner",
-  "nav.startup_apps": "Startup Apps",
-  "nav.processes": "Active Apps",
+  "nav.baslangic": "Startup",
+  "nav.islemler": "Active Apps",
   "nav.settings": "Settings",
+
+  // Home screen
+  "home.bilgisayar_hizlandirma": "PC Speedup",
+  "home.ram_kullanimi": "Memory Usage",
+  "home.gecici_dosya": "Temporary Files",
+  "home.hizlandir": "Boost",
+  "home.freed_toast": "{mb} MB freed",
+  "home.sistem_durumu": "System Status",
+  "home.acik_uygulamalar": "Active Apps",
+  "home.derin_temizleme": "Deep Cleanup",
+  "home.baslangic": "Startup",
+  "home.son_kontrol": "Last check",
+  "home.saglikli": "System healthy",
+  "home.uygulama_sayisi": "apps running",
+  "home.disk_kullanimi": "Disk C: usage",
 
   // Dashboard
   "dashboard.cpu": "CPU",

@@ -494,10 +494,7 @@ fn tray_show_or_hide(app: &tauri::AppHandle) {
 
 fn should_hide_on_close(app: &tauri::AppHandle) -> bool {
     app.try_state::<AppState>()
-        .map(|state| {
-            let preferences = state.storage.preferences();
-            preferences.minimize_to_tray || preferences.close_to_tray
-        })
+        .map(|state| state.storage.preferences().close_to_tray)
         .unwrap_or(false)
 }
 
@@ -564,7 +561,7 @@ pub fn run() {
                 .item(&quit_item)
                 .build()?;
 
-            TrayIconBuilder::with_id("main")
+            TrayIconBuilder::with_id("main-tray")
                 .icon(app.default_window_icon().cloned().ok_or_else(|| {
                     Box::<dyn std::error::Error>::from("missing default window icon")
                 })?)
@@ -596,11 +593,14 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" && should_hide_on_close(window.app_handle()) {
-                    api.prevent_close();
-                    let _ = window.hide();
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    if window.label() == "main" && should_hide_on_close(window.app_handle()) {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
                 }
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![

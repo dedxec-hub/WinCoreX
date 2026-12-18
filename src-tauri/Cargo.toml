@@ -1,6 +1,6 @@
 [package]
 name = "wincorex-lite"
-version = "0.0.14"
+version = "0.0.15"
 description = "WinCore X Lite - PC Manager"
 authors = ["WinCore X"]
 edition = "2021"

@@ -1,8 +1,8 @@
-import { Activity, HardDrive, Power, Settings, type LucideIcon } from "lucide-react";
+import { Monitor, Trash2, Power, Activity, Settings, HardDrive, type LucideIcon } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useI18n } from "../lib/i18n";
 
-export type PageId = "cleanup" | "memory" | "startup" | "settings" | "processes";
+export type PageId = "home" | "cleanup" | "memory" | "startup" | "processes" | "settings";
 
 export interface NavItem {
   id: PageId;
@@ -14,10 +14,11 @@ export const PAGE_GROUPS: { labelKey: string; items: NavItem[] }[] = [
   {
     labelKey: "nav.group.system",
     items: [
-      { id: "cleanup", icon: Activity, labelKey: "nav.pc_hizlandirma" },
+      { id: "home", icon: Monitor, labelKey: "nav.home" },
+      { id: "cleanup", icon: Trash2, labelKey: "nav.temizleme" },
       { id: "memory", icon: HardDrive, labelKey: "nav.bellek_temizleme" },
-      { id: "startup", icon: Power, labelKey: "nav.startup_apps" },
-      { id: "processes", icon: Activity, labelKey: "nav.processes" },
+      { id: "startup", icon: Power, labelKey: "nav.baslangic" },
+      { id: "processes", icon: Activity, labelKey: "nav.islemler" },
     ],
   },
   {
@@ -40,7 +41,7 @@ export function Sidebar({ activePage, onNavigate, collapsed, onToggleCollapsed }
     <aside
       className={cn(
         "relative z-10 flex flex-col border-r border-[var(--border)] bg-[var(--rail)]",
-        collapsed ? "w-14 flex-none" : "w-[180px]",
+        collapsed ? "w-14 flex-none" : "w-[150px]",
       )}
     >
       <div className="flex h-10 items-center justify-between px-2">
@@ -74,12 +75,13 @@ export function Sidebar({ activePage, onNavigate, collapsed, onToggleCollapsed }
                       ? "bg-accent text-[var(--bg)] shadow-[0_0_0_1px_rgba(45,212,191,0.2)]"
                       : "text-[var(--text-soft)] hover:bg-[var(--panel-2)] hover:text-[var(--text)]",
                   )}
+                  type="button"
                 >
                   <div className="shrink-0 h-5 w-5 flex items-center justify-center">
                     <item.icon size={14} className={cn("text-[var(--text-soft)]", active ? "text-[var(--bg)]" : "")} />
                   </div>
                   {!collapsed && (
-                    <span className="text-[12px] font-medium leading-none">
+                    <span className="min-w-0 truncate text-[12px] font-medium leading-none">
                       {t(item.labelKey)}
                     </span>
                   )}

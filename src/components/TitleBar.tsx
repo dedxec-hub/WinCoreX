@@ -32,16 +32,23 @@ export function TitleBar({
             <line x1="9" y1="21" x2="9" y2="21" />
           </svg>
         </div>
-        <span className="text-[12px] font-semibold text-[var(--text)]">WinCore X Lite</span>
+        <span className="min-w-0 truncate text-[12px] font-semibold text-[var(--text)]">
+          WinCore X Lite
+        </span>
       </div>
       <div className="flex flex-row items-center gap-1">
         <Button
           size="sm"
           variant="ghost"
-          className="no-drag"
+          className="no-drag active:scale-95"
           icon={<Minimize size={12} />}
+          data-tauri-drag-region="false"
+          type="button"
           onClick={async () => {
             try {
+              // When minimize-to-tray is enabled, hide the window to the tray
+              // instead of minimizing to the taskbar. lib.rs CloseRequested
+              // intercept also hides to tray on X when closeToTray is enabled.
               if (minimizeToTray) {
                 await api.windowHide();
               } else {
@@ -55,15 +62,15 @@ export function TitleBar({
         <Button
           size="sm"
           variant="ghost"
-          className="no-drag"
+          className="no-drag active:scale-95"
           icon={<X size={12} />}
+          data-tauri-drag-region="false"
+          type="button"
           onClick={async () => {
             try {
-              if (closeToTray) {
-                await api.windowHide();
-              } else {
-                await api.windowClose();
-              }
+              // Always ask the backend to close; lib.rs prevents close and
+              // hides to the tray when `close_to_tray` is enabled.
+              await api.windowClose();
             } catch (err) {
               console.error("Pencere kapatılamadı:", err);
             }
