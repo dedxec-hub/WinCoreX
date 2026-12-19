@@ -2,6 +2,7 @@
 
 mod apps;
 mod cleanup;
+mod deep_clean;
 mod defender;
 mod dns;
 mod dpi;
@@ -30,12 +31,14 @@ mod winget;
 use crate::error::{ApiError, ApiResult};
 use crate::storage::{AppPreferences, AutoRamSettings, HistoryEntry, Storage, DEFAULT_RETENTION_DAYS};
 use crate::system::{MemoryInfo, SystemInfo, SystemMonitor, SystemSnapshot};
+use crate::deep_clean::{get_browser_cache_scan, get_windows_update_cache_scan, flush_dns_cache, empty_recycle_bin};
 use crate::types::ToolResult;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, State, WindowEvent,
 };
+use tauri_plugin_notification::NotificationExt;
 
 pub struct AppState {
     pub storage: Storage,
@@ -281,27 +284,33 @@ pub fn run() {
                         continue;
                     };
 
-                    let enabled = app_state.auto_ram.enabled;
-                    let ram_pct = if app_state.monitor.total > 0 {
-                        app_state.monitor.used as f64 / app_state.monitor.total as f64 * 100.0
+                    let preferences = app_state.storage.preferences();
+                    let enabled = preferences.auto_ram.enabled;
+
+                    let memory = match crate::system::memory_info() {
+                        Ok(m) => m,
+                        Err(_) => continue,
+                    };
+                    let ram_pct = if memory.total > 0 {
+                        memory.used as f64 / memory.total as f64 * 100.0
                     } else {
                         0.0
                     };
-                    let threshold_pct = app_state.auto_ram.threshold_pct;
-                    let interval_mins = app_state.auto_ram.interval_mins;
+                    let threshold_pct = preferences.auto_ram.threshold_pct;
+                    let interval_mins = preferences.auto_ram.interval_mins;
 
-                    if !should_auto_clean_ram(enabled, ram_pct, threshold_pct, None, interval_mins) {
+                    if !should_auto_clean_ram(enabled, ram_pct, threshold_pct, None, interval_mins.into()) {
                         continue;
                     }
 
                     // Perform EmptyWorkingSet cleanup
                     let cancel = std::sync::atomic::AtomicBool::new(false);
-                    let Ok((memory, _)) = crate::system::clean_memory_with(&cancel, |_| {}) else {
+                    let Ok((cleaned_memory, _)) = crate::system::clean_memory_with(&cancel, |_| {}) else {
                         continue;
                     };
 
-                    let freed = memory.free.saturating_sub(
-                        crate::system::memory_info().map(|i| i.free).unwrap_or(0),
+                    let freed = cleaned_memory.free.saturating_sub(
+                        memory.free,
                     );
                     let freed_mb = freed as f64 / (1024.0 * 1024.0);
 
@@ -309,11 +318,11 @@ pub fn run() {
                     last_auto_ram_clean = Some(std::time::Instant::now());
 
                     // Emit event for UI sync
-                    let _ = app_handle.emit("memory-cleaned", &memory);
+                    let _ = app_handle.emit("memory-cleaned", &cleaned_memory);
 
                     // Show notification if enabled
-                    if app_state.auto_ram.notify {
-                        let body = if app_state.monitor.language.eq_ignore_ascii_case("en") {
+                    if preferences.auto_ram.notify {
+                        let body = if preferences.language.eq_ignore_ascii_case("en") {
                             format!("{} MB RAM freely trimmed via auto-scheduler", freed_mb)
                         } else {
                             format!("{} MB RAM otomically temizlendi", freed_mb)
@@ -428,6 +437,10 @@ pub fn run() {
             cancel_operation,
             get_auto_ram_settings,
             set_auto_ram_settings,
+            get_browser_cache_scan,
+            get_windows_update_cache_scan,
+            flush_dns_cache,
+            empty_recycle_bin,
         ])
         .run(tauri::generate_context!())
         .expect("WinCore X başlatılamadı");
