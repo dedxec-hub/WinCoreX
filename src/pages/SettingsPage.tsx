@@ -678,6 +678,81 @@ export function SettingsPage() {
                 </div>
               )}
 
+               {/* Auto RAM Maintenance Card */}
+<div className="mt-4">
+                  <div className="text-[11px] font-semibold text-[var(--text)]">
+                    {t("auto_ram.enabled")}
+                  </div>
+                  <Toggle
+                    label={t("auto_ram.enabled")}
+                    checked={preferences.auto_ram.enabled}
+                    onChange={(value) =>
+                      void savePreference({ auto_ram: { ...preferences.auto_ram, enabled: value } })
+                    }
+                  />
+                  <div className="mt-2 text-[10px] text-[var(--faint)]">
+                    {t("auto_ram.status", { usage: preferences.auto_ram.threshold_pct })}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text)]">
+                    {t("auto_ram.threshold")}
+                  </div>
+                  <input
+                    type="range"
+                    min="50"
+                    max="95"
+                    step="5"
+                    value={preferences.auto_ram.threshold_pct}
+                    onChange={(e) =>
+                      void savePreference({
+                        auto_ram: { ...preferences.auto_ram, threshold_pct: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] focus:outline-none focus:border-[var(--accent-border)]"
+                  />
+                  <div className="mt-2 text-[10px] text-[var(--faint)]">
+                    {t("auto_ram.status", { usage: preferences.auto_ram.threshold_pct })}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text)]">
+                    {t("auto_ram.interval")}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[15, 30, 60, 120].map((mins) => (
+                      <label key={mins} className="flex flex-col items-center gap-1 cursor-pointer rounded-[8px] border border-[var(--border)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] transition-colors hover:border-[var(--accent-border)]">
+                        <span>{t(`auto_ram.interval.${mins}`)}</span>
+                        <Toggle
+                          label={t(`auto_ram.interval.${mins}`)}
+                          checked={preferences.auto_ram.interval_mins === mins}
+                          onChange={(value) =>
+                            void savePreference({
+                              auto_ram: { ...preferences.auto_ram, interval_mins: value ? mins : 60 },
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="mt-2 text-[10px] text-[var(--faint)]">
+                    {t("auto_ram.status", { usage: preferences.auto_ram.threshold_pct })}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text)]">
+                    {t("auto_ram.notify")}
+                  </div>
+                  <Toggle
+                    label={t("auto_ram.notify")}
+                    checked={preferences.auto_ram.notify}
+                    onChange={(value) =>
+                      void savePreference({ auto_ram: { ...preferences.auto_ram, notify: value } })
+                    }
+                  />
+                </div>
+              {/* Auto RAM Maintenance Card End */}
+
               {isPortable && (
                 <InlineNotice tone="info" icon={<Info size={13} />}>
                   <div className="space-y-1">

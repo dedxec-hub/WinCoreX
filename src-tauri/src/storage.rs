@@ -32,6 +32,24 @@ pub struct AppPreferences {
     pub last_update_result: String,
     /// Version reported by the last successful check, or empty.
     pub last_update_version: String,
+    /// Automated RAM cleanup scheduler settings.
+    #[serde(default)]
+    pub auto_ram: AutoRamSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AutoRamSettings {
+    /// When `true`, the background task checks RAM usage every 60 seconds and
+    /// triggers cleanup if usage exceeds `threshold_pct`.
+    pub enabled: bool,
+    /// If RAM usage (percentage) reaches or exceeds this threshold, an auto
+    /// cleanup is triggered (once the interval cooldown has elapsed).
+    pub threshold_pct: u8,
+    /// Minimum minutes between auto-cleanup attempts. The task wakes every 60
+    /// seconds but only performs a cleanup if this cooldown has passed.
+    pub interval_mins: u32,
+    /// When `true`, a native notification is shown after each auto-cleanup.
+    pub notify: bool,
 }
 
 fn default_true() -> bool {
@@ -53,6 +71,7 @@ impl Default for AppPreferences {
             last_update_check: String::new(),
             last_update_result: String::new(),
             last_update_version: String::new(),
+            auto_ram: AutoRamSettings::default(),
         }
     }
 }

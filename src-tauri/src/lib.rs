@@ -28,7 +28,7 @@ mod window;
 mod winget;
 
 use crate::error::{ApiError, ApiResult};
-use crate::storage::{AppPreferences, HistoryEntry, Storage, DEFAULT_RETENTION_DAYS};
+use crate::storage::{AppPreferences, AutoRamSettings, HistoryEntry, Storage, DEFAULT_RETENTION_DAYS};
 use crate::system::{MemoryInfo, SystemInfo, SystemMonitor, SystemSnapshot};
 use crate::types::ToolResult;
 use tauri::{
@@ -40,6 +40,7 @@ use tauri::{
 pub struct AppState {
     pub storage: Storage,
     pub monitor: SystemMonitor,
+    pub last_auto_ram_clean: Option<std::time::Instant>,
     operations: operations::OperationManager,
 }
 
@@ -253,6 +254,7 @@ pub fn run() {
             app.manage(AppState {
                 storage,
                 monitor: SystemMonitor::default(),
+                last_auto_ram_clean: None,
                 operations: operations::OperationManager::default(),
             });
             app.manage(TrayMenuState::new());
@@ -267,6 +269,64 @@ pub fn run() {
                     let _ = window.hide();
                 }
             }
+
+            // Background auto-RAM scheduler: check every 60 seconds
+            let app_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut last_auto_ram_clean: Option<std::time::Instant> = None;
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(60));
+
+                    let Some(app_state) = app_handle.try_state::<crate::AppState>() else {
+                        continue;
+                    };
+
+                    let enabled = app_state.auto_ram.enabled;
+                    let ram_pct = if app_state.monitor.total > 0 {
+                        app_state.monitor.used as f64 / app_state.monitor.total as f64 * 100.0
+                    } else {
+                        0.0
+                    };
+                    let threshold_pct = app_state.auto_ram.threshold_pct;
+                    let interval_mins = app_state.auto_ram.interval_mins;
+
+                    if !should_auto_clean_ram(enabled, ram_pct, threshold_pct, None, interval_mins) {
+                        continue;
+                    }
+
+                    // Perform EmptyWorkingSet cleanup
+                    let cancel = std::sync::atomic::AtomicBool::new(false);
+                    let Ok((memory, _)) = crate::system::clean_memory_with(&cancel, |_| {}) else {
+                        continue;
+                    };
+
+                    let freed = memory.free.saturating_sub(
+                        crate::system::memory_info().map(|i| i.free).unwrap_or(0),
+                    );
+                    let freed_mb = freed as f64 / (1024.0 * 1024.0);
+
+                    // Update last clean time
+                    last_auto_ram_clean = Some(std::time::Instant::now());
+
+                    // Emit event for UI sync
+                    let _ = app_handle.emit("memory-cleaned", &memory);
+
+                    // Show notification if enabled
+                    if app_state.auto_ram.notify {
+                        let body = if app_state.monitor.language.eq_ignore_ascii_case("en") {
+                            format!("{} MB RAM freely trimmed via auto-scheduler", freed_mb)
+                        } else {
+                            format!("{} MB RAM otomically temizlendi", freed_mb)
+                        };
+                        let _ = app_handle
+                            .notification()
+                            .builder()
+                            .title("WinCore X")
+                            .body(&body)
+                            .show();
+                    }
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -366,6 +426,8 @@ pub fn run() {
             window_set_always_on_top,
             get_active_operations,
             cancel_operation,
+            get_auto_ram_settings,
+            set_auto_ram_settings,
         ])
         .run(tauri::generate_context!())
         .expect("WinCore X başlatılamadı");
@@ -1547,6 +1609,19 @@ fn window_set_always_on_top(window: tauri::Window, enabled: bool) -> ApiResult<(
         .map_err(|error| ApiError::io(error.to_string()))
 }
 
+pub fn should_auto_clean_ram(enabled: bool, ram_pct: f64, threshold_pct: u8, elapsed_secs: Option<u64>, interval_mins: u64) -> bool {
+    if !enabled {
+        return false;
+    }
+    if ram_pct < threshold_pct as f64 {
+        return false;
+    }
+    match elapsed_secs {
+        Some(s) => s >= interval_mins * 60,
+        None => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1641,4 +1716,50 @@ mod tests {
         );
         println!("update output: {}", update.output.trim());
     }
+}
+
+#[test]
+fn should_auto_clean_ram_disabled_returns_false() {
+    assert!(!should_auto_clean_ram(false, 80.0, 70, None, 30));
+}
+
+#[test]
+fn should_auto_clean_ram_below_threshold_returns_false() {
+    assert!(!should_auto_clean_ram(true, 40.0, 70, None, 30));
+}
+
+#[test]
+fn should_auto_clean_ram_above_threshold_no_cooldown_returns_true() {
+    assert!(should_auto_clean_ram(true, 80.0, 70, None, 30));
+}
+
+#[test]
+fn should_auto_clean_ram_cooldown_not_elapsed_returns_false() {
+    assert!(!should_auto_clean_ram(true, 80.0, 70, Some(30), 60));
+}
+
+#[test]
+fn should_auto_clean_ram_cooldown_elapsed_returns_true() {
+    // interval=60min=3600s, elapsed=7200s >= 3600s => true (cooldown elapsed)
+    assert!(should_auto_clean_ram(true, 80.0, 70, Some(7200), 60));
+}
+
+#[tauri::command]
+fn get_auto_ram_settings(state: State<'_, AppState>) -> ApiResult<AutoRamSettings> {
+    Ok(state.storage.preferences().auto_ram)
+}
+
+#[tauri::command]
+fn set_auto_ram_settings(
+    settings: AutoRamSettings,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let mut prefs = state.storage.preferences().clone();
+    prefs.auto_ram = settings.clone();
+    let _normalized = state.storage.save_preferences(prefs)?;
+    Ok(ToolResult::ok(
+        "Auto RAM ayarları güncellendi".to_string(),
+        format!("Auto RAM ayarları kaydedildi: enabled={}, threshold={}%, interval={} mins", settings.enabled, settings.threshold_pct, settings.interval_mins),
+        0
+    ))
 }

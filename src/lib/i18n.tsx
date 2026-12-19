@@ -25,6 +25,34 @@ const dictionary: Record<string, Entry> = {
   "nav.settings": { tr: "Ayarlar", en: "Settings" },
   "nav.group.system": { tr: "SİSTEM", en: "SYSTEM" },
   "nav.group.maintain": { tr: "BAKIM", en: "MAINTENANCE" },
+  "auto_ram": {
+    tr: "Otomatik RAM Temizliği",
+    en: "Auto RAM Cleaning",
+  },
+  "auto_ram.enabled": {
+    tr: "Etkin",
+    en: "Enabled",
+  },
+  "auto_ram.threshold": {
+    tr: "Eşik (%)",
+    en: "Threshold (%)",
+  },
+  "auto_ram.interval": {
+    tr: "Aralık (dakika)",
+    en: "Interval (minutes)",
+  },
+  "auto_ram.notify": {
+    tr: "Bildirim göster",
+    en: "Show notification",
+  },
+  "auto_ram.status": {
+    tr: "Otomatik temizlik aktif, RAM %{usage} üzerinde temizleme yapılıyor",
+    en: "Auto cleanup active, cleaning when RAM above %{usage}%",
+  },
+  "auto_ram.status_inactive": {
+    tr: "Otomatik temizlik kapalı",
+    en: "Auto cleanup disabled",
+  },
   "nav.group.app": { tr: "UYGULAMA", en: "APPLICATION" },
   "nav.xecdi": { tr: "XecDPI", en: "XecDPI" },
   "nav.personalization": { tr: "Kişiselleştirme", en: "Personalization" },

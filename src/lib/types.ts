@@ -207,6 +207,13 @@ export type DnsProvider = "google" | "cloudflare" | "quad9" | "adguard" | "comod
 
 export type ProfileId = "personal" | "game" | "advanced";
 
+export interface AutoRamSettings {
+  enabled: boolean;
+  threshold_pct: number;
+  interval_mins: number;
+  notify: boolean;
+}
+
 export interface AppPreferences {
   theme: "dark" | "light";
   language: "tr" | "en";
@@ -220,6 +227,7 @@ export interface AppPreferences {
   last_update_check: string;
   last_update_result: "up_to_date" | "available" | "error" | "";
   last_update_version: string;
+  auto_ram: AutoRamSettings;
 }
 
 export interface UpdaterConfig {

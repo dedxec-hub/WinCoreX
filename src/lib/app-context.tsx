@@ -10,7 +10,7 @@ import {
 } from "react";
 import { api, normalizeError } from "./api";
 import { useI18n, type Language } from "./i18n";
-import type { AppPreferences, SystemSnapshot } from "./types";
+import type { AutoRamSettings, AppPreferences, SystemSnapshot } from "./types";
 
 export interface MetricPoint {
   time: number;
@@ -46,6 +46,12 @@ export const defaultPreferences: AppPreferences = {
   last_update_check: "",
   last_update_result: "",
   last_update_version: "",
+  auto_ram: {
+    enabled: false,
+    threshold_pct: 50,
+    interval_mins: 60,
+    notify: false,
+  },
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
