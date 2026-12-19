@@ -695,6 +695,10 @@ const dictionary: Record<string, Entry> = {
   "dashboard.smartRecoverable": { tr: "Geri kazanılabilir alan", en: "Recoverable space" },
   "dashboard.recent": { tr: "Son işlemler", en: "Recent operations" },
   "dashboard.noRecent": { tr: "Henüz bir sistem işlemi yapılmadı.", en: "No system operations yet." },
+  "dashboard.recentUnavailable": {
+    tr: "Son işlem geçmişi şu anda görüntülenemiyor.",
+    en: "Recent activity is currently unavailable.",
+  },
   "dashboard.os": { tr: "İşletim sistemi", en: "Operating system" },
   "dashboard.privilege": { tr: "Yetki düzeyi", en: "Privilege level" },
   "dashboard.relaunchAdmin": { tr: "Yönetici olarak yeniden başlat", en: "Relaunch as administrator" },
