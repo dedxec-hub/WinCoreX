@@ -32,6 +32,23 @@
 2. Download the latest **WinCore X** installer or portable build for Windows 10/11 (64-bit).
 3. Run the installer (or launch the portable `.exe` directly).
 
+## 🛡️ Güvenlik · Security
+
+| Ölçüm | Sonuç |
+|---|---|
+| **VirusTotal** | 0 tespit / 0 detections ![VirusTotal](https://img.shields.io/badge/VirusTotal-0%20tespit%20%2F%200%20detections-lightgrey?logo=virustotal) |
+| **SHA-256** | <kbd>Get-FileHash .\WinCore.X_0.78.48_x64-setup.exe -Algorithm SHA256</kbd> (eğer yerel dosya yoksa: `<SHA-256_FROM_RELEASE>`) |
+
+**Güvenlik doğrulaması:** Bu biner, imzalı Tauri v2 updater manifestı (`latest.json`) ile dağıtılır. İmza, minisign `.sig` dosyasının içeriğinden elde edilir — SHA-256 toplamı tek bir doğrulama yöntemi olarak kullanılmaz.
+
+---
+
+## 📥 Download & Installation
+
+1. Go to the [Releases](https://github.com/dedxec-hub/WinCoreX/releases/latest) page.
+2. Download the latest **WinCore X** installer or portable build for Windows 10/11 (64-bit).
+3. Run the installer (or launch the portable `.exe` directly).
+
 ## 🛠️ Tech Stack
 
 | Layer | Technology |

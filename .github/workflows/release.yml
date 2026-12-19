@@ -111,6 +111,32 @@ jobs:
           $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
           New-Item -ItemType Directory -Path verify -Force | Out-Null
           gh release download $env:RELEASE_TAG --pattern latest.json --dir verify --clobber
+          # Ensure latest.json has the signature field from the real .sig minisign asset.
+          $manifestPath = "verify/latest.json"
+          $m = Get-Content -Raw $manifestPath | ConvertFrom-Json
+          $sigField = $m.platforms."windows-x86_64".signature
+          if (-not $sigField -or $sigField.Trim() -eq "") {
+            Write-Host "signature field missing in latest.json, searching for .sig asset in release..."
+            # List assets from the release to find a .sig file
+            $assets = Invoke-RestMethod -Method GET -Uri "https://api.github.com/repos/dedxec-hub/WinCoreX/releases/$env:RELEASE_TAG" -Headers @{ Accept="application/vnd.github+json"; "X-GitHub-Api-Version"="2022-11-28" }
+            $sigAsset = $assets.assets | Where-Object { $.name -endswith ".sig" } | Select-Object -First 1
+            if (-not $sigAsset) {
+              throw "No .sig minisign signature asset found in release $env:RELEASE_TAG; cannot populate platforms.windows-x86_64.signature"
+            }
+            # Download the .sig asset content
+            $dwn = Invoke-WebRequest -Uri $sigAsset.browser_download_url -OutFile "$env:TEMP\wincorex.sig"
+            $sigContent = Get-Content -Path "$env:TEMP\wincorex.sig" -Encoding ascii
+            $trimmedSig = $sigContent.Trim()
+            if (-not $trimmedSig) {
+              throw ".sig asset is empty after trimming"
+            }
+            $m.platforms."windows-x86_64".signature = $trimmedSig
+            $m | ConvertTo-Json -Depth 10 | Out-File -Encoding utf8 $manifestPath
+            Write-Host "Patched platforms.windows-x86_64.signature from .sig asset"
+          } else {
+            Write-Host "signature field already present in latest.json, skipping patch"
+          }
+          # Keep the existing url normalization via the normalize script (handles space->dot conversion)
           node scripts/normalize-updater-manifest.mjs --manifest verify/latest.json --tag $env:RELEASE_TAG --version $version --upload
 
       - name: Verify published updater manifest
