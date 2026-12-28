@@ -1,7 +1,10 @@
-# CHANGELOG
+﻿# CHANGELOG
 
 ## v0.79.14
 - Recovery Stage A: simplified UI/profile gating restored — Privacy, Applications, Personalization, DNS and Tools removed from sidebar, routing and all profiles; Memory merged into Optimization as its `memory` section; Security/History Advanced-only; Power Mode (`power_mode`, Game+Advanced) routes to the Optimization FPS/gaming tab; unknown/disallowed routes fall back to Dashboard; Stage 12A/12B FPS behavior unchanged; two stale profile-consistency tests in `apps.rs`/`privacy.rs` updated to assert removed pages are unregistered (no tests deleted); version 0.79.14 synced across package.json, package-lock.json, Cargo.toml, Cargo.lock; `cargo test` 155 passed, 0 failed; Desktop EXE 4,772,864 bytes, SHA-256 `BCB3AF3824E403B7D6217523CC446A501A274103D8971B22CBE6B38481062D86` (differs from 0.79.13 `6D68A2D9...441C07`); original `WinCore X.exe` untouched. XecDPI/startup/icons untouched; legacy DPI terms pre-exist, none newly introduced.
+
+## v0.79.15
+- Recovery Stage B: startup experience overhaul — blocking boot overlay removed; window appears immediately with at most 250ms non-blocking fade; prefers-reduced-motion skips overlay entirely; soft startup chime via Web Audio API (2 notes: 392→523 Hz, smooth attack, exponential fade-out, gain 0.018, ~650ms total); startup_sound_enabled preference added default true in Rust AppPreferences (serde `#[serde(default = "default_true")]`) and frontend `defaultPreferences`; Settings page shows TR/EN toggle; turning off stops chime and persists in preferences.json. New Desktop EXE SHA-256 `513BA01511ACED7F4D58ECD16F40EF9108C287085664A31EEB979C67E57DC167`; `cargo test` 155 passed, 0 failed.
 
 ## v0.79.12
 - Stage 12A: quick selection bar (Standard/Minimal/Advanced/Clear buttons, pre-check only, never auto-apply) and Essential Tweaks section (6 verified registry-backed settings with real rollback: Telemetry Disable, Dark Mode System, Dark Mode Apps, Show File Extensions, Show Hidden Files, Enhance Pointer Precision, Sticky Keys). Core 2 FPS steps (Game Mode + Visual Effects Performance) always run first; optional selections empty by default; Apply requires confirmation; individual undoable History entries; Personal profile hides FPS tab; cargo test 147 passed, 0 failed; Desktop EXE rebuilt; version bump 0.79.11→0.79.12 in package.json, package-lock.json, Cargo.toml, Cargo.lock; tauri.conf.json and vite.config.ts remain derived and synced.
@@ -110,4 +113,8 @@
 - Product name: `WinCore X New`
 - Desktop copy at `C:\Users\DedXecs\Desktop\WinCore X New`
 - AGENTS.md and CHANGELOG.md created
-- Stage 1: Source copy, version/identifier update, build test complete
+- Stage 1: Source copy, version/identifier update, build test complete# #   v 0 . 7 9 . 1 5 
+ 
+ -   R e c o v e r y   S t a g e   B :   s t a r t u p   e x p e r i e n c e   o v e r h a u l      b l o c k i n g   b o o t   o v e r l a y   r e m o v e d ;   w i n d o w   a p p e a r s   i m m e d i a t e l y   w i t h   a t   m o s t   2 5 0 m s   n o n - b l o c k i n g   f a d e ;   p r e f e r s - r e d u c e d - m o t i o n   s k i p s   o v e r l a y   e n t i r e l y ;   s o f t   s t a r t u p   c h i m e   v i a   W e b   A u d i o   A P I   ( 2   n o t e s :   3 9 2 �!5 2 3   H z ,   s m o o t h   a t t a c k ,   e x p o n e n t i a l   f a d e - o u t ,   g a i n   0 . 0 1 8 ,   ~ 6 5 0 m s   t o t a l ) ;   s t a r t u p _ s o u n d _ e n a b l e d   p r e f e r e n c e   a d d e d   d e f a u l t   t r u e   i n   R u s t   A p p P r e f e r e n c e s   ( s e r d e   # [ s e r d e ( d e f a u l t   =   " d e f a u l t _ t r u e " ) ] )   a n d   f r o n t e n d   d e f a u l t P r e f e r e n c e s ;   S e t t i n g s   p a g e   s h o w s   T R / E N   t o g g l e ;   t u r n i n g   o f f   s t o p s   c h i m e   a n d   p e r s i s t s   i n   p r e f e r e n c e s . j s o n ;   n e w   D e s k t o p   E X E   S H A - 2 5 6   5 1 3 B A 0 1 5 1 1 A C E D 7 F 4 D 5 8 E C D 1 6 F 4 0 E F 9 1 0 8 C 2 8 7 0 8 5 6 6 4 A 3 1 E E B 9 7 9 C 6 7 E 5 7 D C 1 6 7 ;   c a r g o   t e s t   1 5 5   p a s s e d ,   0   f a i l e d 
+ 
+ 

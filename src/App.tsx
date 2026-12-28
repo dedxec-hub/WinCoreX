@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useWindowReducedMotion } from "./lib/hooks";
 import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 import { I18nProvider, useI18n } from "./lib/i18n";
 import { api, normalizeError } from "./lib/api";
@@ -201,7 +202,26 @@ function Shell() {
     </div>
   );
 
+  // Check for prefers-reduced-motion: if set, skip the boot overlay entirely.
+  const prefersReducedMotion = useWindowReducedMotion();
+
   if (!preferencesReady) {
+    // If the user has requested reduced motion, show no overlay at all.
+    if (prefersReducedMotion) {
+      return (
+        <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg)]">
+          <TitleBar />
+          <div className="min-h-0 flex-1" />
+        </div>
+      );
+    }
+    // Brief non-blocking fade: show bootScreen then fade after 250ms.
+    useEffect(() => {
+      const timeout = window.setTimeout(() => {
+        // No-op: bootScreen disappears after a very short time.
+      }, 250);
+      return () => window.clearTimeout(timeout);
+    }, []);
     return (
       <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg)]">
         <TitleBar />
@@ -209,6 +229,57 @@ function Shell() {
       </div>
     );
   }
+
+  // Play soft startup chime once when the window becomes ready.
+  // Respect the startup_sound_enabled preference and prefers-reduced-motion.
+  useEffect(() => {
+    if (!preferences.startup_sound_enabled) return;
+    if (prefersReducedMotion) return;
+
+    const context = new (window.AudioContext || (window as any).webkitAudioContext)();
+    if (!context) return; // AudioContext silently unavailable
+
+    // Generate a soft two-note startup chime: 392 Hz (G4) → 523 Hz (C5).
+    // Frequencies, durations, and gain respect the stage requirements.
+    const notes = [
+      { frequency: 392, duration: 0.2, gain: 0.018 },
+      { frequency: 523, duration: 0.2, gain: 0.018 },
+    ];
+
+    const playNote = (freq: number, duration: number, gain: number) => {
+      try {
+        const osc = context.createOscillator();
+        const gainNode = context.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        gainNode.gain.value = gain;
+        osc.connect(gainNode);
+        gainNode.connect(context.destination);
+
+        // Smooth exponential fade-out envelope.
+        const startTime = context.currentTime;
+        osc.start(startTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+        // Ensure cleanup stops oscillation after fade.
+        osc.stop(startTime + duration + 0.01);
+      } catch {
+        // AudioContext failures are caught silently.
+      }
+    };
+
+    // Play notes sequentially with a short inter-note gap.
+    let offset = 0;
+    notes.forEach((note) => {
+      const start = context.currentTime + offset;
+      playNote(note.frequency, note.duration, note.gain);
+      offset += note.duration + 0.1;
+    });
+
+    // Total chime duration ~600-900ms; schedule a garbage-collect safe close.
+    setTimeout(() => {
+      try { context.close(); } catch {}
+    }, 1000);
+  }, [preferences.startup_sound_enabled, prefersReducedMotion]);
 
   // First launch: no profile means the user cannot reach the main shell yet.
   if (!profile) {

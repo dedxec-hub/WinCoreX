@@ -222,6 +222,7 @@ export interface AppPreferences {
   minimize_to_tray: boolean;
   close_to_tray: boolean;
   always_on_top: boolean;
+  startup_sound_enabled: boolean;
   update_endpoint: string;
   auto_update_check: boolean;
   last_update_check: string;

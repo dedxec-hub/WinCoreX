@@ -32,6 +32,10 @@ pub struct AppPreferences {
     pub last_update_result: String,
     /// Version reported by the last successful check, or empty.
     pub last_update_version: String,
+    /// When `true`, a soft startup chime plays on window launch.
+    /// Defaults to `true` when the key is absent from preferences.json.
+    #[serde(default = "default_true")]
+    pub startup_sound_enabled: bool,
     /// Automated RAM cleanup scheduler settings.
     #[serde(default)]
     pub auto_ram: AutoRamSettings,
@@ -66,6 +70,7 @@ impl Default for AppPreferences {
             minimize_to_tray: false,
             close_to_tray: false,
             always_on_top: false,
+            startup_sound_enabled: true,
             update_endpoint: String::new(),
             auto_update_check: true,
             last_update_check: String::new(),
