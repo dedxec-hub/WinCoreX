@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## v0.79.14
+- Recovery Stage A: simplified UI/profile gating restored — Privacy, Applications, Personalization, DNS and Tools removed from sidebar, routing and all profiles; Memory merged into Optimization as its `memory` section; Security/History Advanced-only; Power Mode (`power_mode`, Game+Advanced) routes to the Optimization FPS/gaming tab; unknown/disallowed routes fall back to Dashboard; Stage 12A/12B FPS behavior unchanged; two stale profile-consistency tests in `apps.rs`/`privacy.rs` updated to assert removed pages are unregistered (no tests deleted); version 0.79.14 synced across package.json, package-lock.json, Cargo.toml, Cargo.lock; `cargo test` 155 passed, 0 failed; Desktop EXE 4,772,864 bytes, SHA-256 `BCB3AF3824E403B7D6217523CC446A501A274103D8971B22CBE6B38481062D86` (differs from 0.79.13 `6D68A2D9...441C07`); original `WinCore X.exe` untouched. XecDPI/startup/icons untouched; legacy DPI terms pre-exist, none newly introduced.
+
 ## v0.79.12
 - Stage 12A: quick selection bar (Standard/Minimal/Advanced/Clear buttons, pre-check only, never auto-apply) and Essential Tweaks section (6 verified registry-backed settings with real rollback: Telemetry Disable, Dark Mode System, Dark Mode Apps, Show File Extensions, Show Hidden Files, Enhance Pointer Precision, Sticky Keys). Core 2 FPS steps (Game Mode + Visual Effects Performance) always run first; optional selections empty by default; Apply requires confirmation; individual undoable History entries; Personal profile hides FPS tab; cargo test 147 passed, 0 failed; Desktop EXE rebuilt; version bump 0.79.11→0.79.12 in package.json, package-lock.json, Cargo.toml, Cargo.lock; tauri.conf.json and vite.config.ts remain derived and synced.
 

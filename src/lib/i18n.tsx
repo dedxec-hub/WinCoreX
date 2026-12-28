@@ -18,6 +18,7 @@ const dictionary: Record<string, Entry> = {
   "nav.optimization": { tr: "Optimizasyon", en: "Optimization" },
   "nav.dns": { tr: "DNS Yöneticisi", en: "DNS Manager" },
   "nav.memory": { tr: "Bellek", en: "Memory" },
+  "nav.power_mode": { tr: "Güç Modu", en: "Power Mode" },
   "nav.security": { tr: "Güvenlik", en: "Security" },
   "nav.apps": { tr: "Uygulamalar", en: "Applications" },
   "nav.tools": { tr: "Araçlar", en: "Tools" },

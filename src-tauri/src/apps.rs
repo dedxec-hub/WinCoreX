@@ -1196,10 +1196,15 @@ mod tests {
 
     #[test]
     fn profile_visibility_and_onboarding_consistency() {
+        // Recovery Stage A: Apps/Privacy/Personalization pages are removed
+        // from all profiles; Power Mode is registered for Game/Advanced.
         let profiles = include_str!("../../src/lib/profiles.ts");
-        assert!(profiles.contains("\"apps\""));
-        assert!(profiles.contains("\"privacy\""));
-        assert!(profiles.contains("\"personalization\""));
+        assert!(!profiles.contains("\"apps\""));
+        assert!(!profiles.contains("\"privacy\""));
+        assert!(!profiles.contains("\"personalization\""));
+        assert!(!profiles.contains("\"dns\""));
+        assert!(!profiles.contains("\"tools\""));
+        assert!(profiles.contains("\"power_mode\""));
         assert!(profiles.contains("export function visiblePagesFor"));
 
         let onboarding = include_str!("../../src/components/ProfileOnboarding.tsx");

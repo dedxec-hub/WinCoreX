@@ -48,6 +48,7 @@ import {
   Progress,
 } from "../components/ui";
 import type { PageId } from "../components/Sidebar";
+import { MemoryPage } from "./MemoryPage";
 
 type Tab = "clean" | "gaming" | "network";
 
@@ -570,6 +571,9 @@ export function OptimizationPage({
       </button>
     );
   };
+
+  // Recovery Stage A: Memory is merged into Optimization as a section.
+  if (section === "memory") return <MemoryPage />;
 
   return (
     <div className="reveal mx-auto w-full max-w-[1420px]">

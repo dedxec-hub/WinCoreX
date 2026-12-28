@@ -11,7 +11,6 @@ import { UpdateNotice } from "./components/UpdateNotice";
 import { Sidebar, defaultPageSection, PAGE_SECTIONS, type PageId } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { ProfileOnboarding } from "./components/ProfileOnboarding";
-import { ProfileRestricted } from "./components/ProfileRestricted";
 import { Button } from "./components/ui";
 import type { ActiveOperation } from "./lib/types";
 
@@ -23,26 +22,10 @@ const DashboardPage = lazy(() =>
 const OptimizationPage = lazy(() =>
   import("./pages/OptimizationPage").then((module) => ({ default: module.OptimizationPage })),
 );
-const PersonalizationPage = lazy(() =>
-  import("./pages/PersonalizationPage").then((module) => ({ default: module.PersonalizationPage })),
-);
-const PrivacyPage = lazy(() =>
-  import("./pages/PrivacyPage").then((module) => ({ default: module.PrivacyPage })),
-);
-const DnsPage = lazy(() =>
-  import("./pages/DnsPage").then((module) => ({ default: module.DnsPage })),
-);
-const MemoryPage = lazy(() =>
-  import("./pages/MemoryPage").then((module) => ({ default: module.MemoryPage })),
-);
+// Recovery Stage A: Personalization, Privacy, DNS, Apps, Tools and the
+// standalone Memory page are unrouted. Memory is an Optimization section.
 const SecurityPage = lazy(() =>
   import("./pages/SecurityPage").then((module) => ({ default: module.SecurityPage })),
-);
-const AppsPage = lazy(() =>
-  import("./pages/AppsPage").then((module) => ({ default: module.AppsPage })),
-);
-const ToolsPage = lazy(() =>
-  import("./pages/ToolsPage").then((module) => ({ default: module.ToolsPage })),
 );
 const HistoryPage = lazy(() =>
   import("./pages/HistoryPage").then((module) => ({ default: module.HistoryPage })),
@@ -165,30 +148,13 @@ function Shell() {
         return <DashboardPage onNavigate={setPage} />;
       case "optimization":
         return <OptimizationPage onNavigate={setPage} section={sectionFor("optimization")} />;
-      case "personalization":
-        return (
-          <PersonalizationPage
-            onNavigate={setPage}
-            onManageVisualEffects={() => {
-              setPage("optimization");
-              selectSection("optimization", "gaming");
-            }}
-          />
-        );
-      case "privacy":
-        return <PrivacyPage />;
-      case "dns":
-        return <DnsPage />;
+      case "power_mode":
+        // Power Mode entry points at the FPS/gaming Optimization tab.
+        return <OptimizationPage onNavigate={setPage} section="gaming" />;
       case "xecdi":
         return <XecDpiPage section={sectionFor("xecdi")} />;
-      case "memory":
-        return <MemoryPage />;
       case "security":
         return <SecurityPage section={sectionFor("security")} />;
-      case "apps":
-        return <AppsPage />;
-      case "tools":
-        return <ToolsPage section={sectionFor("tools")} />;
       case "history":
         return <HistoryPage section={sectionFor("history")} />;
       case "settings":
@@ -269,10 +235,12 @@ function Shell() {
           {loading && !snapshot ? (
             bootScreen
           ) : !isPageAllowed(profile, page) ? (
-            <ProfileRestricted
-              page={page}
-              onOpenSettings={() => setPage("settings")}
-            />
+            // Unknown/disallowed/removed route falls back to Dashboard.
+            <div className="h-full">
+              <Suspense fallback={<PageLoader />}>
+                <DashboardPage onNavigate={setPage} />
+              </Suspense>
+            </div>
           ) : (
             <div key={page} className="h-full">
               <Suspense fallback={<PageLoader />}>{renderPage()}</Suspense>
