@@ -69,3 +69,8 @@ Fork of WinCore X v0.79.0, performance-focused for gaming and FPS. Separate copy
 - Only read-only git commands are allowed by default: `git status`, `git diff`, `git log`, `git reflog`, `git show`, `git ls-files`, `git branch --list`.
 - Every development stage must start and end with a local commit so uncommitted work is never lost.
 - This fork has no git remote on purpose; local commits are the canonical history. Do not push and do not add a remote unless the user explicitly asks.
+
+## Permanent Anti-Revert Protection (reaffirmed, Stage 12A recovery)
+- Forbidden unless explicitly requested in the current user message: `git restore`, `git checkout -- .`, `git reset`, `git reset --hard`, `git reset --soft`, `git reset --mixed`, `git clean`, `git clean -fd`, `git clean -x`, `git stash`, `git stash drop`.
+- Allowed by default (read-only): `git status`, `git diff`, `git log`, `git reflog`, `git show`, `git ls-files`, `git branch --list`.
+- Every stage begins and ends with a local commit; no remote exists on purpose and local commits are canonical history.
