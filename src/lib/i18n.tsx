@@ -311,7 +311,7 @@ const dictionary: Record<string, Entry> = {
     en: "Makes hidden files and folders visible in File Explorer.",
   },
   "personalization.setting.dark_mode_system.label": {
-    tr: "Sistem için koyu mod",
+    tr: "Sistem Koyu Mod",
     en: "Dark mode for system",
   },
   "personalization.setting.dark_mode_system.desc": {
@@ -319,7 +319,7 @@ const dictionary: Record<string, Entry> = {
     en: "Uses the dark theme for the taskbar and system areas.",
   },
   "personalization.setting.dark_mode_apps.label": {
-    tr: "Uygulamalar için koyu mod",
+    tr: "Uygulama Koyu Mod",
     en: "Dark mode for apps",
   },
   "personalization.setting.dark_mode_apps.desc": {
@@ -343,7 +343,7 @@ const dictionary: Record<string, Entry> = {
     en: "Enables or disables mouse acceleration.",
   },
   "personalization.setting.sticky_keys_shortcut.label": {
-    tr: "Yapışkan Tuşlar kısayolu",
+    tr: "Yapışkan Tuşlar",
     en: "Sticky Keys shortcut",
   },
   "personalization.setting.sticky_keys_shortcut.desc": {
@@ -1755,6 +1755,8 @@ const dictionary: Record<string, Entry> = {
   "op.rollback": { tr: "İşlem geri alındı", en: "Operation rolled back" },
   "op.external_tool": { tr: "Harici araç başlatıldı", en: "External tool launched" },
   "op.winget_upgrade": { tr: "Uygulamalar güncellendi", en: "Applications updated" },
+  "advanced.title": { tr: "Gelişmiş Ayarlar", en: "Advanced settings" },
+  "advanced.desc": { tr: "Daha fazla Windows ayarını görüntüle ve yapılandırın", en: "View and configure more Windows settings" },
 };
 
 interface I18nContextValue {
