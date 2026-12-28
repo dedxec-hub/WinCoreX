@@ -51,14 +51,14 @@ import type { PageId } from "../components/Sidebar";
 
 type Tab = "clean" | "gaming" | "network";
 
-// Stage 12A Essential + Stage 12B Advanced tweaks. Targets are the
-// FPS-sensible state of each existing SettingDef (pointer precision and the
-// Sticky Keys shortcut are turned OFF; see personalization.rs modes).
+// Stage 12A Essential tweaks are applied with setPersonalization(id, false)
+// per spec (target shown as Off for every Essential row). Stage 12B Advanced
+// tweaks use per-id FPS-sensible targets below.
 const ESSENTIAL_TWEAKS: { id: string; target: boolean }[] = [
-  { id: "dark_mode_system", target: true },
-  { id: "dark_mode_apps", target: true },
-  { id: "show_file_extensions", target: true },
-  { id: "show_hidden_files", target: true },
+  { id: "dark_mode_system", target: false },
+  { id: "dark_mode_apps", target: false },
+  { id: "show_file_extensions", target: false },
+  { id: "show_hidden_files", target: false },
   { id: "enhance_pointer_precision", target: false },
   { id: "sticky_keys_shortcut", target: false },
 ];
@@ -416,13 +416,20 @@ export function OptimizationPage({
     (s) => s.startup_type === "Automatic" || s.startup_type === "AutomaticDelayedStart",
   );
 
+  // Presets only pre-check Essential Tweaks; they must never auto-check the
+  // Advanced CAUTION items — those require an explicit user tick.
   const applyFpsPreset = (preset: "standard" | "minimal" | "advanced" | "clear") => {
     if (preset === "clear") setSelectedTweaks([]);
     else if (preset === "minimal")
       setSelectedTweaks(["dark_mode_system", "show_file_extensions"]);
     else if (preset === "standard")
-      setSelectedTweaks(ESSENTIAL_TWEAKS.map((x) => x.id));
-    else setSelectedTweaks(ALL_TWEAKS.map((x) => x.id));
+      setSelectedTweaks([
+        "dark_mode_system",
+        "dark_mode_apps",
+        "show_file_extensions",
+        "show_hidden_files",
+      ]);
+    else setSelectedTweaks(ESSENTIAL_TWEAKS.map((x) => x.id));
   };
 
   const toggleTweak = (id: string) =>
@@ -491,10 +498,14 @@ export function OptimizationPage({
     await step(t("opt.visualEffects"), () =>
       api.setVisualEffects("performance", result.backup),
     );
-    for (const x of tweaks)
+    for (const x of tweaks) {
+      const isEssential = ESSENTIAL_TWEAKS.some((e) => e.id === x.id);
       await step(t(`personalization.setting.${x.id}.label`), () =>
-        api.setPersonalization(x.id, x.target),
+        isEssential
+          ? api.setPersonalization(x.id, false)
+          : api.setPersonalization(x.id, x.target),
       );
+    }
     for (const i of startups)
       await step(i.name, () => api.setStartupItem(i.name, i.location, false));
     for (const s of svcs)
