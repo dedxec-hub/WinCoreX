@@ -84,10 +84,10 @@ export function DashboardPage({
   const showSmart = isFeatureAllowed(profile, "dashboard.smart");
   const showQuickClean = isFeatureAllowed(profile, "dashboard.quickClean");
   const showQuickMemory = isFeatureAllowed(profile, "dashboard.quickMemory");
-  const showQuickDns = isPageAllowed(profile, "dns");
+  const showQuickDns = false;
   const showQuickHistory = isFeatureAllowed(profile, "dashboard.quickHistory");
   const showRecent = isFeatureAllowed(profile, "dashboard.recent");
-  const hasAnyQuickAction = showQuickClean || showQuickMemory || showQuickDns || showQuickHistory;
+  const hasAnyQuickAction = showQuickClean || showQuickMemory || showQuickHistory;
 
   useEffect(() => {
     if (showRecent) {
@@ -710,15 +710,6 @@ export function DashboardPage({
                   description={t("dashboard.quickMemoryDesc")}
                   loading={quickBusy === "memory"}
                   onClick={() => void cleanRam()}
-                />
-              )}
-              {showQuickDns && (
-                <QuickAction
-                  icon={<Globe2 size={14} />}
-                  title={t("dashboard.quickDns")}
-                  description={t("dashboard.quickDnsDesc")}
-                  loading={quickBusy === "dns"}
-                  onClick={() => void runQuickDns()}
                 />
               )}
               {showQuickHistory && (

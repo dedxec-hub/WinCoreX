@@ -1,7 +1,7 @@
 {
   "name": "wincore-x",
   "private": true,
-  "version": "0.79.15",
+  "version": "0.79.16",
   "type": "module",
   "scripts": {
     "dev": "vite --port 1420",
