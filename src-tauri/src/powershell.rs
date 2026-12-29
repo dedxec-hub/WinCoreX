@@ -526,7 +526,7 @@ mod tests {
     fn sanitize_accepts_internal_script_shapes() {
         let scripts = [
             // Variable assignment followed by foreach.
-            "$serviceNames = @('GoodbyeDPI')\nforeach ($name in $serviceNames) { Get-CimInstance Win32_Service }",
+            "$serviceNames = @('EMYDPIProxy')\nforeach ($name in $serviceNames) { Get-CimInstance Win32_Service }",
             // if-first driver template.
             "if (!(Test-Path -LiteralPath 'C:\\x')) { throw 'missing' }",
             // Start-Process-first template.

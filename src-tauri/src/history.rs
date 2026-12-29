@@ -32,6 +32,15 @@ fn restore_registry(files: &[String], admin: bool) -> ApiResult<String> {
     run_script(&script, admin, 180)
 }
 
+fn unsupported_legacy_xecdi(kind: &str) -> ApiResult<String> {
+    Err(ApiError::new(
+        "unsupported_rollback",
+        format!(
+            "Eski XecDPI {kind} geri alma kaydı artık desteklenmiyor; yalnızca EMYDPI kullanılabilir."
+        ),
+    ))
+}
+
 fn restore_firewall(file: &str) -> ApiResult<String> {
     if !Path::new(file).is_file() {
         return Err(ApiError::new(
@@ -60,20 +69,8 @@ fn execute_action(action: &RollbackAction, storage: &Storage) -> ApiResult<Strin
             cloud: *cloud,
             samples: *samples,
         }),
-        RollbackAction::DpiService {
-            remove,
-            start,
-            bin_path,
-            display_name,
-        } => crate::dpi::restore_service(
-            *remove,
-            *start,
-            bin_path.as_deref(),
-            display_name.as_deref(),
-        ),
-        RollbackAction::DpiDriver { remove, exe_path } => {
-            crate::dpi::restore_driver(*remove, exe_path.as_deref())
-        }
+        RollbackAction::DpiService { .. } => unsupported_legacy_xecdi("servis"),
+        RollbackAction::DpiDriver { .. } => unsupported_legacy_xecdi("sürücü"),
         RollbackAction::CleanupFiles { root, .. } => {
             crate::cleanup::restore_files(root, storage.backups_dir())
         }

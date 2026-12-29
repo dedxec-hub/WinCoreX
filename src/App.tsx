@@ -153,7 +153,7 @@ function Shell() {
         // Power Mode entry points at the FPS/gaming Optimization tab.
         return <OptimizationPage onNavigate={setPage} section="gaming" />;
       case "xecdi":
-        return <XecDpiPage section={sectionFor("xecdi")} />;
+        return <XecDpiPage />;
       case "security":
         return <SecurityPage section={sectionFor("security")} />;
       case "history":
