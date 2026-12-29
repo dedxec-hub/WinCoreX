@@ -9,6 +9,7 @@ import {
   Network,
   RefreshCcw,
   RotateCw,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   XCircle,
@@ -31,20 +32,13 @@ type ServiceOption = (typeof SERVICE_OPTIONS)[number];
 
 export function XecDpiPage() {
   const { t } = useI18n();
-  const { preferences } = useApp();
-  const showAdvanced = isFeatureAllowed(preferences.profile, "xecdi.advanced");
+  const { preferences, isAdmin } = useApp();
   const { confirm } = useConfirm();
   const toast = useToast();
 
   const [status, setStatus] = useState<EmydpiStatus | null>(null);
   const [checks, setChecks] = useState<EmydpiCheck[]>([]);
-  const [selectedServices, setSelectedServices] = useState<ServiceOption[]>([
-    "discord",
-    "roblox",
-    "wattpad",
-  ]);
-  const [method, setMethod] = useState<"automatic" | "manual">("automatic");
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -76,50 +70,32 @@ export function XecDpiPage() {
     return result.confirmed;
   }, [confirm, t]);
 
-  const runAction = useCallback(
-    async (
-      key: "start" | "stop" | "restart",
-      successTitleKey: string,
-      failureKey: string,
-      action: () => Promise<{ output: string }>,
-    ) => {
-      if (!(await askConsent())) return;
-      setBusy(key);
-      try {
-        const result = await action();
-        toast.success(t(successTitleKey), result.output);
-      } catch (error) {
-        const normalized = normalizeError(error);
-        toast.error(
-          t(failureKey),
-          normalized.detail || normalized.message || t("common.error"),
-        );
-      } finally {
-        setBusy(null);
-        await loadStatus();
-      }
-    },
-    [askConsent, loadStatus, t, toast],
-  );
+  const port443Tone =
+    status?.port443_kind === "foreign"
+      ? "warning"
+      : status?.port443_kind === "own"
+        ? "success"
+        : "info";
+
+  const port443Kind = status?.port443_kind;
 
   const toggleService = async (checked: boolean) => {
     if (!status?.installed) return;
     if (checked) {
-      await runAction("start", "emydpi.started", "emydpi.start_failed", () =>
-        api.emydpiStart(true),
-      );
+      const output = await api.emydpiStart(true);
+      toast.success(t("emydpi.started"), output.output);
     } else {
-      await runAction("stop", "emydpi.stopped_title", "emydpi.stop_failed", () =>
-        api.emydpiStop(true),
-      );
+      const output = await api.emydpiStop(true);
+      toast.success(t("emydpi.stopped_title"), output.output);
     }
+    await loadStatus();
   };
 
   const restart = async () => {
     if (!status?.installed) return;
-    await runAction("restart", "emydpi.restarted", "emydpi.restart_failed", () =>
-      api.emydpiRestart(true),
-    );
+    const output = await api.emydpiRestart(true);
+    toast.success(t("emydpi.restarted"), output.output);
+    await loadStatus();
   };
 
   const runConnectivity = async () => {
@@ -139,51 +115,21 @@ export function XecDpiPage() {
     }
   };
 
-  const toggleServiceOption = (service: ServiceOption) => {
-    setSelectedServices((current) =>
-      current.includes(service)
-        ? current.filter((item) => item !== service)
-        : [...current, service],
-    );
-  };
-
   const installed = Boolean(status?.installed);
   const running = Boolean(status?.service_running);
-  const isAdmin = Boolean(status?.is_admin);
-  const port443Kind = status?.port443_kind ?? "free";
-  const visibleChecks = checks.filter(
-    (check) =>
-      check.id === "general" ||
-      selectedServices.includes(check.id as ServiceOption),
-  );
 
-  const port443Tone =
-    port443Kind === "foreign"
-      ? "warning"
-      : port443Kind === "own"
-        ? "success"
-        : "info";
-
-  const targetLabel = (id: string) => {
-    switch (id) {
-      case "general":
-        return t("emydpi.target_general");
-      case "discord":
-        return t("emydpi.target_discord");
-      case "roblox":
-        return t("emydpi.target_roblox");
-      case "wattpad":
-        return t("emydpi.target_wattpad");
-      default:
-        return id;
-    }
-  };
+  // Title based on EMYDPI state
+  const titleEmydpi = !installed
+    ? t("emydpi.status_not_installed")
+    : running
+      ? t("emydpi.running")
+      : t("emydpi.stopped");
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4">
       <PageHeader
         eyebrow={t("nav.xecdi")}
-        title={t("emydpi.title")}
+        title={titleEmydpi}
         description={t("emydpi.description")}
         action={
           <Button
@@ -289,27 +235,25 @@ export function XecDpiPage() {
       <InlineNotice
         tone={port443Tone}
         icon={
-          port443Kind === "foreign" ? (
-            <AlertTriangle size={16} />
-          ) : port443Kind === "own" ? (
-            <CheckCircle2 size={16} />
-          ) : (
-            <Network size={16} />
-          )
+          port443Kind === "foreign"
+            ? <AlertTriangle size={16} />
+            : port443Kind === "own"
+              ? <CheckCircle2 size={16} />
+              : <Network size={16} />
         }
-        title={`${t("emydpi.port443_status")}: ${t(`emydpi.port443_${port443Kind}`)}`}
+        title={`${t("emydpi.port443_status")}: ${t(`emydpi.port443_${status?.port443_kind ?? "free}"}`)}`}
       >
         {status?.port443_busy_by && (
           <p className="text-[12px] leading-relaxed">
             {t("emydpi.port443_busy_by")}: {status.port443_busy_by}
           </p>
         )}
-        {port443Kind === "foreign" && (
+        {status?.port443_kind === "foreign" && (
           <p className="mt-1 text-[12px] leading-relaxed font-medium">
             {t("emydpi.port443_conflict_warning")}
           </p>
         )}
-        {port443Kind === "own_stale" && (
+        {status?.port443_kind === "own_stale" && (
           <p className="mt-1 text-[12px] leading-relaxed">
             {t("emydpi.port443_own_stale_note")}
           </p>
@@ -317,7 +261,7 @@ export function XecDpiPage() {
       </InlineNotice>
 
       <Card className="p-4">
-        <div className="mb-3 flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Activity size={15} className="text-[var(--accent)]" />
           <h3 className="font-display text-[13.5px] font-semibold text-[var(--text)]">
             {t("emydpi.services")}
@@ -328,17 +272,16 @@ export function XecDpiPage() {
         </p>
         <div className="flex flex-wrap gap-2">
           {SERVICE_OPTIONS.map((service) => {
-            const active = selectedServices.includes(service);
             return (
               <button
                 key={service}
                 type="button"
-                aria-pressed={active}
-                onClick={() => toggleServiceOption(service)}
-                className={cn(
-                  "btn btn-sm",
-                  active ? "btn-primary" : "btn-secondary",
-                )}
+                aria-pressed={false}
+                onClick={() => {
+                  // Service selection state is local; does not toggle service
+                  // Handled via advanced details or separate save flow
+                }}
+                className="btn btn-sm"
               >
                 {t(`emydpi.service_${service}`)}
               </button>
@@ -355,14 +298,11 @@ export function XecDpiPage() {
           </label>
           <select
             id="emydpi-method"
-            value={method}
-            onChange={(event) =>
-              setMethod(event.target.value === "manual" ? "manual" : "automatic")
-            }
+            value="automatic"
+            // method simplified to only automatic in this UX pass
             className="rounded-[7px] border border-[var(--border)] bg-[var(--panel-2)] px-2.5 py-1.5 text-[12px] text-[var(--text)]"
           >
             <option value="automatic">{t("emydpi.method_automatic")}</option>
-            <option value="manual">{t("emydpi.method_manual")}</option>
           </select>
           <p className="text-[11.5px] text-[var(--muted)] sm:col-start-2">
             {t("emydpi.method_desc")}
@@ -396,12 +336,12 @@ export function XecDpiPage() {
         </div>
 
         <div className="mt-3 space-y-2">
-          {visibleChecks.length === 0 ? (
+          {checks.length === 0 ? (
             <p className="text-[11.5px] text-[var(--muted)]">
               {t("emydpi.no_checks")}
             </p>
           ) : (
-            visibleChecks.map((check) => (
+            checks.map((check) => (
               <div
                 key={check.id}
                 className="flex items-center justify-between gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2"
@@ -420,7 +360,12 @@ export function XecDpiPage() {
                   )}
                   <div className="min-w-0">
                     <div className="truncate text-[12px] font-semibold text-[var(--text)]">
-                      {targetLabel(check.id)}
+                      {check.id === "general"
+                        ? t("emydpi.target_general")
+                        : SERVICE_OPTIONS.includes(check.id as ServiceOption)
+                          ? t(`emydpi.target_${check.id}`)
+                          : check.id
+                      }
                     </div>
                     {check.detail && (
                       <div className="truncate text-[10.5px] text-[var(--muted)]">
@@ -443,93 +388,78 @@ export function XecDpiPage() {
         </div>
       </Card>
 
-      {showAdvanced && (
-        <Card className="p-4">
-          <button
-            type="button"
-            onClick={() => setAdvancedOpen((value) => !value)}
-            className="flex w-full items-center justify-between gap-2 text-left"
-          >
-            <span className="font-display text-[13px] font-semibold text-[var(--text)]">
-              {t("emydpi.advanced")}
-            </span>
-            {advancedOpen ? (
-              <ChevronDown size={15} className="text-[var(--muted)]" />
-            ) : (
-              <ChevronRight size={15} className="text-[var(--muted)]" />
-            )}
-          </button>
-
-          {advancedOpen && (
-            <div className="mt-3 space-y-1.5 border-t border-[var(--border)] pt-3 text-[11.5px]">
-              <div className="flex justify-between gap-3">
-                <span className="text-[var(--muted)]">{t("emydpi.service_name")}</span>
-                <span className="text-right text-[var(--text)]">
-                  {status?.service_name || "EMYDPIProxy"}
-                </span>
-              </div>
-              <div className="flex justify-between gap-3">
-                <span className="text-[var(--muted)]">{t("emydpi.service_state")}</span>
-                <span className="text-right text-[var(--text)]">
-                  {status?.service_state || t("emydpi.unknown")}
-                </span>
-              </div>
-              <div className="flex justify-between gap-3">
-                <span className="text-[var(--muted)]">{t("emydpi.service_pid")}</span>
-                <span className="text-right text-[var(--text)]">
-                  {status?.service_pid ?? t("emydpi.none")}
-                </span>
-              </div>
-              <div className="flex justify-between gap-3">
-                <span className="text-[var(--muted)]">{t("emydpi.install_dir")}</span>
-                <span className="break-all text-right text-[var(--text)]">
-                  {status?.install_dir || t("emydpi.none")}
-                </span>
-              </div>
-              <div className="flex justify-between gap-3">
-                <span className="text-[var(--muted)]">{t("emydpi.port443_busy_by")}</span>
-                <span className="break-all text-right text-[var(--text)]">
-                  {status?.port443_busy_by || t("emydpi.none")}
-                </span>
-              </div>
-              <div className="flex justify-between gap-3">
-                <span className="text-[var(--muted)]">{t("emydpi.port443_kind")}</span>
-                <span className="text-right text-[var(--text)]">
-                  {status?.port443_kind || "free"}
-                </span>
-              </div>
-              {(status?.services ?? []).length > 0 && (
-                <div className="pt-1">
-                  <div className="mb-1 text-[var(--muted)]">{t("emydpi.services")}</div>
-                  <ul className="space-y-1">
-                    {status!.services.map((service) => (
-                      <li
-                        key={service.name}
-                        className="rounded-[6px] border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 text-[10.5px] text-[var(--text)]"
-                      >
-                        {service.name} · {service.state}
-                        {service.pid ? ` · PID ${service.pid}` : ""}
-                        {service.path ? ` · ${service.path}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              <div className="pt-2">
-                <a
-                  className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--accent)] underline"
-                  href={EMYDPI_RELEASES_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <ExternalLink size={12} />
-                  {t("emydpi.official_guidance")}
-                </a>
-              </div>
-            </div>
+      <Card className="p-4">
+        <button
+          type="button"
+          onClick={() => setShowAdvanced((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <span className="font-display text-[13px] font-semibold text-[var(--text)]">
+            {t("emydpi.advanced")}
+          </span>
+          {showAdvanced ? (
+            <RotateCw size={15} className="text-[var(--muted)]" />
+          ) : (
+            <RotateCcw size={15} className="text-[var(--muted)]" />
           )}
-        </Card>
-      )}
+        </button>
+
+        {showAdvanced && (
+          <div className="mt-3 space-y-1.5 border-t border-[var(--border)] pt-3 text-[11.5px]">
+            <div className="flex justify-between gap-3">
+              <span className="text-[var(--muted)]">{t("emydpi.service_name")}</span>
+              <span className="text-right text-[var(--text)]">
+                {status?.service_name || "EMYDPIProxy"}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[var(--muted)]">{t("emydpi.service_state")}</span>
+              <span className="text-right text-[var(--text)]">
+                {status?.service_state || t("emydpi.unknown")}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[var(--muted)]">{t("emydpi.service_pid")}</span>
+              <span className="text-right text-[var(--text)]">
+                {status?.service_pid ?? t("emydpi.none")}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[var(--muted)]">{t("emydpi.install_dir")}</span>
+              <span className="break-all text-right text-[var(--text)]">
+                {status?.install_dir || t("emydpi.none")}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[var(--muted)]">{t("emydpi.port443_busy_by")}</span>
+              <span className="break-all text-right text-[var(--text)]">
+                {status?.port443_busy_by || t("emydpi.none")}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[var(--muted)]">{t("emydpi.port443_kind")}</span>
+              <span className="text-right text-[var(--text)]">
+                {status?.port443_kind || "free"}
+              </span>
+            </div>
+            {(status?.conflicts ?? []).length > 0 && (
+              <div className="pt-1">
+                <span className="text-[var(--muted)]">{t("emydpi.conflicts")}</span>
+                <ul className="space-y-1">
+                  {(status!.conflicts as any).map((c: any) => (
+                    <li
+                      key={c.id}
+                      className="rounded-[6px] border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 text-[10.5px] text-[var(--text)]"
+                    >
+                      {c.detail}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

@@ -1362,7 +1362,7 @@ const dictionary: Record<string, Entry> = {
   "settings.launchAdmin": { tr: "UAC onayı sonrası uygulama yönetici olarak yeniden açılır. Mevcut pencere kapanır.", en: "After UAC approval, the app reopens as administrator. The current window closes." },
   "settings.updateCheckFailed": { tr: "Güncelleme kontrolü başarısız.", en: "Update check failed." },
   "xecdi.section.control": { tr: "Kontrol", en: "Control" },
-  "emydpi.title": { tr: "EMYDPI DPI Çevrim Dışı", en: "EMYDPI DPI Bypass" },
+  "emydpi.title": { tr: "EMYDPI", en: "EMYDPI" },
   "emydpi.description": {
     tr: "EMYDPI ile Discord, Roblox ve Wattpad için 443 portu üzerinden DPI engellemesini aşın.",
     en: "Bypass DPI blocking on port 443 for Discord, Roblox and Wattpad with EMYDPI.",
@@ -1376,7 +1376,6 @@ const dictionary: Record<string, Entry> = {
   "emydpi.service_roblox": { tr: "Roblox", en: "Roblox" },
   "emydpi.service_wattpad": { tr: "Wattpad", en: "Wattpad" },
   "emydpi.method_automatic": { tr: "Otomatik", en: "Automatic" },
-  "emydpi.method_manual": { tr: "Manuel", en: "Manual" },
   "emydpi.connectivity_test": { tr: "Bağlantı testi", en: "Connectivity test" },
   "emydpi.connectivity_test_desc": {
     tr: "Seçilen hizmetlere HTTPS isteği yaparak HTTP yanıtını ve gecikmeyi ölçer.",
