@@ -784,6 +784,8 @@ const dictionary: Record<string, Entry> = {
   "opt.fpsEssentialDesc": { tr: "Geri alınabilir, yönetici gerektirmeyen kayıt defteri ayarları. Seçimler varsayılan olarak boştur.", en: "Reversible registry settings that need no administrator. Selections are empty by default." },
   "opt.fpsAdvancedTitle": { tr: "Gelişmiş Ayarlar — Dikkat", en: "Advanced Tweaks — CAUTION" },
   "opt.fpsAdvancedDesc": { tr: "Görev çubuğu ve Dosya Gezgini görünüm ayarları. Varsayılan olarak kapalıdır.", en: "Taskbar and File Explorer appearance settings. Collapsed by default." },
+  "opt.fpsCustomizeTitle": { tr: "Tercihler", en: "Preferences" },
+  "opt.fpsCustomizeDesc": { tr: "Kişiselleştirme tercihleri", en: "Customize preferences" },
   "opt.fpsCautionBanner": { tr: "Dikkat: Bu ayarlar sistem görünümünü değiştirir. Her değişiklik geri alınabilir ve İşlem Geçmişi'nden geri alınabilir.", en: "Caution: These settings change system appearance. Every change is reversible from Operation History." },
   "opt.fpsRollbackNote": { tr: "Geri alma: İşlem Geçmişi", en: "Rollback: Operation History" },
   "opt.fpsOptionalTitle": { tr: "İsteğe Bağlı Başlangıç ve Servis Adımları", en: "Optional Startup & Service Steps" },

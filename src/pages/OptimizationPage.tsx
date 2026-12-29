@@ -73,6 +73,15 @@ const ADVANCED_TWEAKS: { id: string; target: boolean }[] = [
 ];
 const ALL_TWEAKS = [...ESSENTIAL_TWEAKS, ...ADVANCED_TWEAKS];
 
+const CUSTOMIZE_TWEAKS: { id: string; target: boolean }[] = [
+  { id: "classic_context_menu", target: false },
+  { id: "start_show_recent_apps", target: true },
+  { id: "start_show_most_used", target: true },
+  { id: "start_show_recent_items", target: true },
+  { id: "start_show_suggestions", target: true },
+  { id: "fast_startup", target: true },
+];
+
 const cleanupMeta: Record<
   string,
   { icon: ReactNode; risk: "safe" | "attention" | "critical" }
@@ -1031,6 +1040,14 @@ export function OptimizationPage({
                   <div className="mb-2 text-[11.5px] font-semibold text-[var(--text)]">{t("opt.fpsEssentialTitle")}</div>
                   <div className="mb-2 text-[10px] text-[var(--muted)]">{t("opt.fpsEssentialDesc")}</div>
                   <div className="grid grid-cols-2 gap-2">{ESSENTIAL_TWEAKS.map(tweakRow)}</div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="mb-2 text-[11.5px] font-semibold text-[var(--text)]">{t("opt.fpsCustomizeTitle")}</div>
+                  <div className="mb-2 text-[10px] text-[var(--muted)]">{t("opt.fpsCustomizeDesc")}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {CUSTOMIZE_TWEAKS.map(tweakRow)}
+                  </div>
                 </div>
 
                 <div className="rounded-[9px] border border-[var(--warning)] bg-[var(--bg-elevated)]">
