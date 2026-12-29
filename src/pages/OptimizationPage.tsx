@@ -29,6 +29,7 @@ import type {
   CleanupDryRun,
   CleanupOption,
   CleanupResult,
+  AppxPackage,
   PersonalizationSetting,
   StartupItem,
   VisualEffectMode,
@@ -131,6 +132,9 @@ export function OptimizationPage({
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [optionalLoading, setOptionalLoading] = useState(false);
   const [optionalFailed, setOptionalFailed] = useState(false);
+  const [showSelectInstalled, setShowSelectInstalled] = useState(false);
+  const [showAppxRemoval, setShowAppxRemoval] = useState(false);
+  const [appxPackages, setAppxPackages] = useState<AppxPackage[]>([]);
 
   const profile = preferences.profile;
   const fpsVisible = tab === "gaming" && profile !== "personal" && profile !== "";
@@ -425,6 +429,14 @@ export function OptimizationPage({
   const eligibleServices = fpsServices.filter(
     (s) => s.startup_type === "Automatic" || s.startup_type === "AutomaticDelayedStart",
   );
+
+  // Detect personalization settings that have an explicit (non-default) value in the current registry state.
+  const detectableTweaks = Object.entries(persById)
+    .filter(([, s]) => s.explicit)
+    .map(([id, s]) => ({
+      id,
+      current_state: s.enabled ? t("common.on") : t("common.off"),
+    }));
 
   // Presets only pre-check Essential Tweaks; they must never auto-check the
   // Advanced CAUTION items — those require an explicit user tick.
@@ -1034,6 +1046,8 @@ export function OptimizationPage({
                   <Button size="sm" variant="ghost" onClick={() => applyFpsPreset("minimal")}>{t("opt.fpsPresetMinimal")}</Button>
                   <Button size="sm" variant="ghost" onClick={() => applyFpsPreset("advanced")}>{t("opt.fpsPresetAdvanced")}</Button>
                   <Button size="sm" variant="secondary" onClick={() => applyFpsPreset("clear")}>{t("opt.fpsPresetClear")}</Button>
+                  <Button size="sm" onClick={() => setShowSelectInstalled((v) => !v)}>{t("opt.fpsSelectInstalled")}</Button>
+                  <Button size="sm" onClick={() => setShowAppxRemoval((v) => !v)}>{t("opt.fpsAppxRemoval")}</Button>
                 </div>
 
                 <div>

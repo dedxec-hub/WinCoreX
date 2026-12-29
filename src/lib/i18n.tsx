@@ -795,6 +795,19 @@ const dictionary: Record<string, Entry> = {
   "opt.fpsRunningNote": { tr: "Çalışan servisler durdurulmaz; yalnızca başlangıç türü değiştirilir.", en: "Running services are not stopped; only their startup type changes." },
   "opt.fpsPartial": { tr: "Bazı adımlar başarısız oldu", en: "Some steps failed" },
   "opt.fpsSuccess": { tr: "FPS adımları uygulandı", en: "FPS steps applied" },
+  "opt.fpsSelectInstalled": { tr: "Seçili Tweaks", en: "Select Installed Tweaks" },
+  "opt.fpsSelectInstalledDesc": {
+    tr: "Bulunabilir kişiselleştirme ayarlarını gösterir.",
+    en: "Shows detectable personalization settings.",
+  },
+  "opt.fpsNoDetectable": { tr: "Bulunamayan ayar", en: "No detectable settings" },
+  "opt.fpsAppxRemoval": { tr: "Uygulama Kaldır", en: "AppX Removal" },
+  "opt.fpsAppxRemovalDesc": {
+    tr: "Uygulama Kaldır - Kaldırılan uygulamalar geri alınamaz, rollback desteklemez.",
+    en: "AppX Removal - Removed apps are not restorable, no rollback supported.",
+  },
+  "opt.fpsNoAppxPackages": { tr: "Kaldırılacak uygulama bulunamadı", en: "No packages to remove" },
+  "opt.fpsRemoveSelected": { tr: "Seçili uygulamaları kaldır", en: "Remove Selected" },
   "opt.networkTitle": { tr: "Ağ optimizasyonu", en: "Network optimization" },
   "opt.networkDesc": {
     tr: "TCP ayarlarını güvenli aralıklarda düzenleyin veya ağ yığınını yenileyin.",
