@@ -139,6 +139,12 @@ export interface SmartAnalysis {
   total_recoverable: number;
 }
 
+export interface PowerPlan {
+  guid: string;
+  name: string;
+  is_active: boolean;
+}
+
 export interface HistoryEntry {
   id: string;
   timestamp: string;

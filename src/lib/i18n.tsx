@@ -808,6 +808,58 @@ const dictionary: Record<string, Entry> = {
   },
   "opt.fpsNoAppxPackages": { tr: "Kaldırılacak uygulama bulunamadı", en: "No packages to remove" },
   "opt.fpsRemoveSelected": { tr: "Seçili uygulamaları kaldır", en: "Remove Selected" },
+  "opt.powerPlanTitle": { tr: "Performans Planları", en: "Performance Plans" },
+  "opt.powerPlanDesc": {
+    tr: "Windows güç planlarını görüntüleyin ve etkin planı değiştirin. Değişiklik İşlem Geçmişi'ne kaydedilir.",
+    en: "View Windows power plans and change the active plan. The change is recorded in History.",
+  },
+  "opt.powerPlanLoadFailed": { tr: "Güç planları yüklenemedi.", en: "Power plans could not be loaded." },
+  "opt.powerPlanActive": { tr: "Etkin", en: "Active" },
+  "opt.powerPlanApply": { tr: "Planı uygula", en: "Apply plan" },
+  "opt.powerPlanConfirmTitle": { tr: "Güç planını değiştir", en: "Change power plan" },
+  "opt.powerPlanConfirmDesc": {
+    tr: "Etkin plan {from} → {to} olarak değiştirilecek.",
+    en: "The active plan will change from {from} → {to}.",
+  },
+  "opt.powerPlanRollbackNote": {
+    tr: "Geri alma: önceki plan İşlem Geçmişi'nden geri yüklenebilir.",
+    en: "Rollback: the previous plan can be restored from History.",
+  },
+  "opt.powerPlanSuccessTitle": { tr: "Güç planı değiştirildi", en: "Power plan changed" },
+  "opt.powerPlanSuccessDesc": { tr: "Etkin plan: {plan}", en: "Active plan: {plan}" },
+  "opt.powerPlanError": {
+    tr: "Güç planı değiştirilemedi. Hiçbir değişiklik yapılmadı.",
+    en: "The power plan could not be changed. Nothing was changed.",
+  },
+  "opt.powerPlanAdminError": {
+    tr: "Bu işlem için yönetici izni gerekiyor. Hiçbir değişiklik yapılmadı.",
+    en: "Administrator permission is required for this action. Nothing was changed.",
+  },
+  "opt.powerPlanCreateUltimate": {
+    tr: "Ultimate Performans Planını Oluştur",
+    en: "Create Ultimate Performance Plan",
+  },
+  "opt.powerPlanCreateUltimateDesc": {
+    tr: "Windows'ta Ultimate Performance güç planı oluşturulacak. Bu işlem yönetici izni gerektirir.",
+    en: "An Ultimate Performance power plan will be created in Windows. This action requires administrator permission.",
+  },
+  "opt.powerPlanCreateUltimateConsent": {
+    tr: "Ultimate Performance planını oluşturmayı onaylıyorum.",
+    en: "I confirm creating the Ultimate Performance plan.",
+  },
+  "opt.powerPlanCreateUltimateConfirm": { tr: "Planı oluştur", en: "Create plan" },
+  "opt.powerPlanCreateUltimateSuccess": {
+    tr: "Ultimate Performance planı oluşturuldu",
+    en: "Ultimate Performance plan created",
+  },
+  "opt.powerPlanCreateUltimateError": {
+    tr: "Ultimate Performance planı oluşturulamadı. Hiçbir değişiklik yapılmadı.",
+    en: "The Ultimate Performance plan could not be created. Nothing was changed.",
+  },
+  "opt.powerPlan.balanced": { tr: "Dengeli", en: "Balanced" },
+  "opt.powerPlan.high": { tr: "Yüksek Performans", en: "High Performance" },
+  "opt.powerPlan.ultimate": { tr: "Nihai Performans", en: "Ultimate Performance" },
+  "opt.powerPlan.saver": { tr: "Güç Tasarrufu", en: "Power Saver" },
   "opt.networkTitle": { tr: "Ağ optimizasyonu", en: "Network optimization" },
   "opt.networkDesc": {
     tr: "TCP ayarlarını güvenli aralıklarda düzenleyin veya ağ yığınını yenileyin.",
@@ -1473,6 +1525,8 @@ const dictionary: Record<string, Entry> = {
   "op.dns_restore": { tr: "DNS ayarları geri yüklendi", en: "DNS settings restored" },
   "op.visual_effects": { tr: "Görsel efektler değiştirildi", en: "Visual effects changed" },
   "op.game_mode": { tr: "Oyun performans modu değiştirildi", en: "Game performance mode changed" },
+  "op.power_plan": { tr: "Güç planı değiştirildi", en: "Power plan changed" },
+  "op.power_plan_create": { tr: "Güç planı oluşturuldu", en: "Power plan created" },
   "op.network_optimize": { tr: "Ağ ayarları optimize edildi", en: "Network settings optimized" },
   "op.network_reset": { tr: "Ağ yığını sıfırlandı", en: "Network stack reset" },
   "op.firewall": { tr: "Güvenlik duvarı değiştirildi", en: "Firewall changed" },

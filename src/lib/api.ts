@@ -20,6 +20,7 @@ import type {
   ToolResult,
   UpdaterConfig,
   PersonalizationState,
+  PowerPlan,
   PrivacyState,
   AppxInventory,
   AppxRemovalResult,
@@ -169,6 +170,12 @@ export const api = {
   emydpiRestart: (consent: boolean) =>
     invoke<ToolResult>("restart_emydpi", { consent }),
   emydpiConnectivity: () => invoke<EmydpiCheck[]>("check_emydpi_connectivity"),
+
+  powerPlans: () => invoke<PowerPlan[]>("list_power_plans"),
+  activePowerPlan: () => invoke<PowerPlan>("get_active_power_plan"),
+  setActivePowerPlan: (guid: string) =>
+    invoke<ToolResult>("set_active_power_plan", { guid }),
+  ensureUltimatePlan: () => invoke<string>("ensure_ultimate_plan"),
 
   personalizationState: () =>
     invoke<PersonalizationState>("get_personalization"),

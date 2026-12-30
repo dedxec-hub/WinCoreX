@@ -55,6 +55,14 @@ fn restore_firewall(file: &str) -> ApiResult<String> {
     run_script(&script, true, 180)
 }
 
+fn restore_power_plan_with<F>(previous_guid: &str, set_active: F) -> ApiResult<String>
+where
+    F: FnOnce(&str) -> ApiResult<String>,
+{
+    let guid = crate::power::normalize_guid(previous_guid)?;
+    set_active(&guid)
+}
+
 fn execute_action(action: &RollbackAction, storage: &Storage) -> ApiResult<String> {
     match action {
         RollbackAction::RegistryFiles { files, admin, .. } => restore_registry(files, *admin),
@@ -76,6 +84,13 @@ fn execute_action(action: &RollbackAction, storage: &Storage) -> ApiResult<Strin
         }
         RollbackAction::RegistryValues { entries } => {
             crate::personalization::restore_registry_values(entries)
+        }
+        RollbackAction::PowerPlan { previous_guid, .. } => {
+            restore_power_plan_with(previous_guid, |guid| {
+                crate::power::activate(guid).map(|plan| {
+                    format!("Güç planı geri yüklendi: {}", plan.name)
+                })
+            })
         }
     }
 }
@@ -102,6 +117,10 @@ fn scope_detail(action: &RollbackAction) -> String {
         RollbackAction::RegistryValues { entries } => {
             format!("scope=personalization:{} registry value(s)", entries.len())
         }
+        RollbackAction::PowerPlan {
+            previous_guid,
+            previous_name,
+        } => format!("scope=power_plan: restore {previous_name} ({previous_guid})"),
     }
 }
 
@@ -495,5 +514,23 @@ mod tests {
         assert!(rollbacks.contains_key(&id));
 
         cleanup(&dir);
+    }
+
+    #[test]
+    fn power_plan_restore_passes_previous_guid_to_set_active() {
+        let previous = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        let mut called_with = None;
+        let result = restore_power_plan_with(previous, |guid| {
+            called_with = Some(guid.to_string());
+            Ok("restored".to_string())
+        });
+        assert!(result.is_ok());
+        assert_eq!(called_with.as_deref(), Some(previous));
+
+        let error = restore_power_plan_with("not-a-guid", |_| {
+            panic!("invalid GUID must be rejected before activation")
+        })
+        .expect_err("invalid rollback GUID must fail closed");
+        assert_eq!(error.code, "invalid_input");
     }
 }

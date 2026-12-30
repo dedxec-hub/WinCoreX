@@ -13,6 +13,7 @@ mod history;
 mod network;
 mod operations;
 mod personalization;
+mod power;
 mod powershell;
 mod privacy;
 mod smart;
@@ -29,7 +30,9 @@ mod window;
 mod winget;
 
 use crate::error::{ApiError, ApiResult};
-use crate::storage::{AppPreferences, AutoRamSettings, HistoryEntry, Storage, DEFAULT_RETENTION_DAYS};
+use crate::storage::{
+    AppPreferences, AutoRamSettings, HistoryEntry, RollbackAction, Storage, DEFAULT_RETENTION_DAYS,
+};
 use crate::system::{MemoryInfo, SystemInfo, SystemMonitor, SystemSnapshot};
 use crate::deep_clean::{get_browser_cache_scan, get_windows_update_cache_scan, flush_dns_cache, empty_recycle_bin};
 use crate::types::ToolResult;
@@ -403,6 +406,10 @@ pub fn run() {
             stop_emydpi,
             restart_emydpi,
             check_emydpi_connectivity,
+            list_power_plans,
+            get_active_power_plan,
+            set_active_power_plan,
+            ensure_ultimate_plan,
             get_personalization,
             set_personalization,
             get_privacy,
@@ -1194,6 +1201,69 @@ fn check_emydpi_connectivity(state: State<'_, AppState>) -> ApiResult<Vec<dpi::E
         "emydpi_connectivity",
         dpi::emydpi_connectivity(&state.storage),
     )
+}
+
+#[tauri::command(async)]
+fn list_power_plans() -> ApiResult<Vec<power::PowerPlan>> {
+    power::list()
+}
+
+#[tauri::command(async)]
+fn get_active_power_plan() -> ApiResult<power::PowerPlan> {
+    power::active()
+}
+
+#[tauri::command(async)]
+fn set_active_power_plan(
+    guid: String,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let normalized = power::normalize_guid(&guid)?;
+    let resource = format!("power:plan:{}", normalized);
+    let _operation = state
+        .operations
+        .begin_owned([resource], "Güç planı değiştiriliyor", false)?;
+    let (result, rollback) = power::set_active(&normalized)?;
+    if let Some(action) = rollback {
+        if let RollbackAction::PowerPlan {
+            previous_guid,
+            previous_name,
+        } = &action
+        {
+            let entry = HistoryEntry::new(
+                "op.power_plan",
+                "system",
+                format!("Power plan: {previous_name} -> {normalized}"),
+                "safe",
+            )
+            .details(vec![
+                format!("previous_guid={previous_guid}"),
+                format!("previous_name={previous_name}"),
+                format!("target_guid={normalized}"),
+            ]);
+            state.storage.record(entry, Some(action))?;
+        }
+    }
+    Ok(result)
+}
+
+#[tauri::command(async)]
+fn ensure_ultimate_plan(state: State<'_, AppState>) -> ApiResult<String> {
+    let _operation = state.operations.begin_owned(
+        ["power:plan:create".to_string()],
+        "Ultimate Performance planı oluşturuluyor",
+        false,
+    )?;
+    let guid = power::ensure_ultimate()?;
+    let entry = HistoryEntry::new(
+        "op.power_plan_create",
+        "system",
+        "Ultimate Performance plan created",
+        "safe",
+    )
+    .details(vec![format!("guid={guid}")]);
+    state.storage.record(entry, None)?;
+    Ok(guid)
 }
 
 #[tauri::command(async)]

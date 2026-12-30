@@ -62,6 +62,7 @@ const ALLOWED_EXTERNAL_COMMANDS: &[&str] = &[
     "DISM.exe",
     "ipconfig.exe",
     "winget.exe",
+    "powercfg.exe",
 ];
 
 /// Whitelist validation: checks if command is in allowed list.
@@ -543,6 +544,8 @@ mod tests {
             "$out = (& DISM.exe /Online /Cleanup-Image /RestoreHealth 2>&1 | Out-String)",
             // JSON pipeline template.
             "$items = @(Get-ChildItem -LiteralPath $env:TEMP)\n$items | ConvertTo-Json -Compress",
+            // Power plan template starts with variable assignments then invokes powercfg.
+            "$plans = @()\n$lines = @(& powercfg.exe /list 2>&1)\nforeach ($line in $lines) { }\n$plans | ConvertTo-Json -Compress",
         ];
         for script in scripts {
             assert!(

@@ -207,6 +207,12 @@ pub enum RollbackAction {
     RegistryValues {
         entries: Vec<RegistryValueBackup>,
     },
+    /// Previous active Windows power plan, restored through the validated
+    /// `powercfg /setactive` path.
+    PowerPlan {
+        previous_guid: String,
+        previous_name: String,
+    },
 }
 
 impl RollbackAction {
@@ -226,6 +232,9 @@ impl RollbackAction {
                 entry.hive.eq_ignore_ascii_case("HKLM")
                     || entry.hive.eq_ignore_ascii_case("HKEY_LOCAL_MACHINE")
             }),
+            // Switching to an existing plan is attempted without elevation
+            // first; Windows is only prompted if the backend requires it.
+            RollbackAction::PowerPlan { .. } => false,
         }
     }
 }
@@ -497,6 +506,7 @@ impl Storage {
                     ("firewall", RollbackAction::FirewallConfig { .. }) => true,
                     ("registry", RollbackAction::RegistryFiles { .. }) => true,
                     ("defender", RollbackAction::Defender { .. }) => true,
+                    ("power_plan", RollbackAction::PowerPlan { .. }) => true,
                     _ => false,
                 };
                 if matches {
@@ -999,5 +1009,33 @@ mod tests {
         assert!(!old_dir.exists());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn power_plan_rollback_roundtrips_and_keeps_old_records_readable() {
+        let action = RollbackAction::PowerPlan {
+            previous_guid: "381b4222-f694-41f0-9685-ff5bb260df2e".to_string(),
+            previous_name: "Dengeli".to_string(),
+        };
+        let json = serde_json::to_string(&action).expect("serialize power plan rollback");
+        assert!(json.contains("\"kind\":\"power_plan\""));
+        let parsed: RollbackAction =
+            serde_json::from_str(&json).expect("deserialize power plan rollback");
+        match parsed {
+            RollbackAction::PowerPlan {
+                previous_guid,
+                previous_name,
+            } => {
+                assert_eq!(previous_guid, "381b4222-f694-41f0-9685-ff5bb260df2e");
+                assert_eq!(previous_name, "Dengeli");
+            }
+            other => panic!("unexpected rollback variant: {other:?}"),
+        }
+        assert!(!action.requires_admin());
+
+        let old = r#"{"kind":"registry_files","files":[],"admin":false,"reboot":false}"#;
+        let old_action: RollbackAction =
+            serde_json::from_str(old).expect("old rollback must still deserialize");
+        assert!(!old_action.requires_admin());
     }
 }

@@ -31,6 +31,7 @@ import type {
   CleanupResult,
   AppxPackage,
   PersonalizationSetting,
+  PowerPlan,
   StartupItem,
   VisualEffectMode,
   WindowsService,
@@ -40,6 +41,7 @@ import { isFeatureAllowed } from "../lib/profiles";
 import { useConfirm } from "../components/ConfirmProvider";
 import { useToast } from "../components/ToastProvider";
 import { Badge, RiskBadge } from "../components/Badges";
+import { PowerModeIcon } from "../components/icons/WinCoreIcons";
 import {
   Button,
   Card,
@@ -73,6 +75,17 @@ const ADVANCED_TWEAKS: { id: string; target: boolean }[] = [
   { id: "explorer_compact_view", target: true },
 ];
 const ALL_TWEAKS = [...ESSENTIAL_TWEAKS, ...ADVANCED_TWEAKS];
+
+const ULTIMATE_POWER_TEMPLATE_GUID = "e9a42b02-d5df-448d-aa00-03f14749eb61";
+
+function isUltimatePowerPlan(plan: PowerPlan): boolean {
+  const name = plan.name.toLocaleLowerCase("tr-TR");
+  return (
+    plan.guid.toLowerCase() === ULTIMATE_POWER_TEMPLATE_GUID ||
+    name.includes("ultimate") ||
+    name.includes("nihai performans")
+  );
+}
 
 const CUSTOMIZE_TWEAKS: { id: string; target: boolean }[] = [
   { id: "classic_context_menu", target: false },
@@ -135,6 +148,11 @@ export function OptimizationPage({
   const [showSelectInstalled, setShowSelectInstalled] = useState(false);
   const [showAppxRemoval, setShowAppxRemoval] = useState(false);
   const [appxPackages, setAppxPackages] = useState<AppxPackage[]>([]);
+  const [powerPlans, setPowerPlans] = useState<PowerPlan[]>([]);
+  const [powerPlansLoading, setPowerPlansLoading] = useState(false);
+  const [powerPlansFailed, setPowerPlansFailed] = useState(false);
+  const [selectedPowerGuid, setSelectedPowerGuid] = useState("");
+  const [powerBusy, setPowerBusy] = useState<"apply" | "create" | null>(null);
 
   const profile = preferences.profile;
   const fpsVisible = tab === "gaming" && profile !== "personal" && profile !== "";
@@ -418,12 +436,45 @@ export function OptimizationPage({
     }
   };
 
+  const loadPowerPlans = async (showLoading = true) => {
+    if (showLoading) setPowerPlansLoading(true);
+    setPowerPlansFailed(false);
+    try {
+      const plans = await api.powerPlans();
+      setPowerPlans(plans);
+      const active = plans.find((plan) => plan.is_active);
+      setSelectedPowerGuid(active?.guid ?? "");
+    } catch {
+      setPowerPlansFailed(true);
+    } finally {
+      if (showLoading) setPowerPlansLoading(false);
+    }
+  };
+
+  const powerPlanLabel = (plan: PowerPlan) => {
+    const guid = plan.guid.toLowerCase();
+    if (guid === "381b4222-f694-41f0-9685-ff5bb260df2e")
+      return t("opt.powerPlan.balanced");
+    if (guid === "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c")
+      return t("opt.powerPlan.high");
+    if (guid === "a1841308-3541-4fab-bc81-f71556f20b4a")
+      return t("opt.powerPlan.saver");
+    if (isUltimatePowerPlan(plan)) return t("opt.powerPlan.ultimate");
+    return plan.name;
+  };
+
   useEffect(() => {
     if (!fpsVisible) return;
     void loadPersonalization();
     void loadOptional();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fpsVisible]);
+
+  useEffect(() => {
+    if (tab !== "gaming") return;
+    void loadPowerPlans();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
 
   const eligibleStartup = startupItems.filter((i) => i.enabled);
   const eligibleServices = fpsServices.filter(
@@ -549,6 +600,90 @@ export function OptimizationPage({
     if (failed.length > 0)
       toast.warning(t("opt.fpsPartial"), `${done}/${total} - ${failed.join(", ")}`);
     else toast.success(t("opt.fpsSuccess"), `${done}/${total}`);
+  };
+
+  const activePowerPlan = powerPlans.find((plan) => plan.is_active);
+  const selectedPowerPlan = powerPlans.find(
+    (plan) => plan.guid === selectedPowerGuid,
+  );
+  const hasUltimatePowerPlan = powerPlans.some(isUltimatePowerPlan);
+  const powerPlanApplyDisabled =
+    powerBusy !== null ||
+    !activePowerPlan ||
+    !selectedPowerPlan ||
+    selectedPowerPlan.guid === activePowerPlan.guid;
+
+  const applyPowerPlan = async () => {
+    if (!activePowerPlan || !selectedPowerPlan) return;
+    if (activePowerPlan.guid === selectedPowerPlan.guid) return;
+    const result = await confirm({
+      title: t("opt.powerPlanConfirmTitle"),
+      description: t("opt.powerPlanConfirmDesc", {
+        from: powerPlanLabel(activePowerPlan),
+        to: powerPlanLabel(selectedPowerPlan),
+      }),
+      impact: t("opt.powerPlanRollbackNote"),
+      risk: "attention",
+      backupSupported: false,
+      confirmLabel: t("opt.powerPlanApply"),
+    });
+    if (!result.confirmed) return;
+    setPowerBusy("apply");
+    try {
+      await api.setActivePowerPlan(selectedPowerPlan.guid);
+      await loadPowerPlans(false);
+      toast.success(
+        t("opt.powerPlanSuccessTitle"),
+        t("opt.powerPlanSuccessDesc", {
+          plan: powerPlanLabel(selectedPowerPlan),
+        }),
+      );
+    } catch (error) {
+      const normalized = normalizeError(error);
+      const adminRequired =
+        normalized.code === "admin_required" || normalized.admin_required;
+      toast.error(
+        t("error.prefix"),
+        adminRequired
+          ? t("opt.powerPlanAdminError")
+          : t("opt.powerPlanError"),
+      );
+      void loadPowerPlans(false);
+    } finally {
+      setPowerBusy(null);
+    }
+  };
+
+  const createUltimatePowerPlan = async () => {
+    const result = await confirm({
+      title: t("opt.powerPlanCreateUltimate"),
+      description: t("opt.powerPlanCreateUltimateDesc"),
+      impact: t("opt.powerPlanRollbackNote"),
+      risk: "attention",
+      backupSupported: false,
+      requiresAdmin: true,
+      acknowledgeLabel: t("opt.powerPlanCreateUltimateConsent"),
+      confirmLabel: t("opt.powerPlanCreateUltimateConfirm"),
+    });
+    if (!result.confirmed) return;
+    setPowerBusy("create");
+    try {
+      await api.ensureUltimatePlan();
+      await loadPowerPlans(false);
+      toast.success(t("opt.powerPlanCreateUltimateSuccess"));
+    } catch (error) {
+      const normalized = normalizeError(error);
+      const adminRequired =
+        normalized.code === "admin_required" || normalized.admin_required;
+      toast.error(
+        t("error.prefix"),
+        adminRequired
+          ? t("opt.powerPlanAdminError")
+          : t("opt.powerPlanCreateUltimateError"),
+      );
+    } finally {
+      setPowerBusy(null);
+    }
   };
 
   const tweakRow = ({ id, target }: { id: string; target: boolean }) => {
@@ -1136,6 +1271,118 @@ export function OptimizationPage({
               </div>
             </Card>
           )}
+
+          <Card className="col-span-12">
+            <CardHeader
+              title={t("opt.powerPlanTitle")}
+              description={t("opt.powerPlanDesc")}
+              icon={<PowerModeIcon size={14} />}
+              action={
+                activePowerPlan ? (
+                  <Badge tone="success">{t("opt.powerPlanActive")}</Badge>
+                ) : undefined
+              }
+            />
+            <div className="space-y-3 p-4">
+              {powerPlansFailed ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-[10.5px] text-[var(--warning)]">
+                    {t("opt.powerPlanLoadFailed")}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void loadPowerPlans()}
+                  >
+                    {t("opt.fpsRetry")}
+                  </Button>
+                </div>
+              ) : powerPlansLoading ? (
+                <div className="skeleton h-12 w-full" />
+              ) : (
+                <>
+                  <div className="grid gap-2" role="radiogroup">
+                    {powerPlans.map((plan) => {
+                      const checked = selectedPowerGuid === plan.guid;
+                      return (
+                        <button
+                          key={plan.guid}
+                          type="button"
+                          role="radio"
+                          aria-checked={checked}
+                          onClick={() => setSelectedPowerGuid(plan.guid)}
+                          className={cn(
+                            "flex w-full items-start gap-3 rounded-[9px] border p-3 text-left transition-colors",
+                            checked
+                              ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
+                              : "border-[var(--border)] bg-[var(--bg-elevated)]",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "mt-0.5 grid h-4 w-4 flex-none place-items-center rounded-full border",
+                              checked
+                                ? "border-[var(--accent)] bg-[var(--accent)] text-[#041312]"
+                                : "border-[var(--border-strong)]",
+                            )}
+                          >
+                            {checked && <Check size={10} strokeWidth={3} />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-2">
+                              <span className="text-[11.5px] font-semibold text-[var(--text)]">
+                                {powerPlanLabel(plan)}
+                              </span>
+                              {plan.is_active && (
+                                <Badge tone="success">
+                                  {t("opt.powerPlanActive")}
+                                </Badge>
+                              )}
+                            </span>
+                            <span className="mt-0.5 block text-[10px] text-[var(--muted)]">
+                              {plan.guid}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <Button
+                    variant="primary"
+                    icon={<PowerModeIcon size={14} />}
+                    loading={powerBusy === "apply"}
+                    disabled={powerPlanApplyDisabled}
+                    onClick={() => void applyPowerPlan()}
+                  >
+                    {t("opt.powerPlanApply")}
+                  </Button>
+
+                  <InlineNotice tone="info" icon={<ShieldAlert size={13} />}>
+                    {t("opt.powerPlanRollbackNote")}
+                  </InlineNotice>
+
+                  {!hasUltimatePowerPlan && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-[9px] border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+                      <span className="min-w-0 flex-1 text-[10.5px] leading-snug text-[var(--muted)]">
+                        {t("opt.powerPlanCreateUltimateDesc")}
+                      </span>
+                      <Button
+                        variant="secondary"
+                        icon={<PowerModeIcon size={14} />}
+                        loading={powerBusy === "create"}
+                        disabled={powerBusy !== null}
+                        onClick={() => void createUltimatePowerPlan()}
+                      >
+                        {t("opt.powerPlanCreateUltimate")}
+                      </Button>
+                      <Badge tone="warning">{t("common.adminRequired")}</Badge>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </Card>
         </div>
       )}
 
