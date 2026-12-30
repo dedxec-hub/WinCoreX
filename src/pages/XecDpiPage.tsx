@@ -41,6 +41,11 @@ export function XecDpiPage() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedServices, setSelectedServices] = useState<Record<ServiceOption, boolean>>({
+    discord: true,
+    roblox: true,
+    wattpad: true,
+  });
 
   const loadStatus = useCallback(async () => {
     try {
@@ -270,20 +275,54 @@ export function XecDpiPage() {
         <p className="mb-3 text-[11.5px] text-[var(--muted)]">
           {t("emydpi.services_desc")}
         </p>
-        <div className="flex flex-wrap gap-2">
+        <div className="space-y-2">
           {SERVICE_OPTIONS.map((service) => {
+            const enabled = selectedServices[service];
+            const labelId = `emydpi-service-label-${service}`;
             return (
               <button
                 key={service}
                 type="button"
-                aria-pressed={false}
-                onClick={() => {
-                  // Service selection state is local; does not toggle service
-                  // Handled via advanced details or separate save flow
-                }}
-                className="btn btn-sm"
+                role="switch"
+                aria-checked={enabled}
+                aria-labelledby={labelId}
+                onClick={() =>
+                  setSelectedServices((previous) => ({
+                    ...previous,
+                    [service]: !previous[service],
+                  }))
+                }
+                className="flex w-full items-center justify-between gap-3 rounded-[9px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5 text-left transition-colors duration-150 ease-out hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-border)] motion-reduce:transition-none"
               >
-                {t(`emydpi.service_${service}`)}
+                <span
+                  id={labelId}
+                  className="text-[12.5px] font-semibold text-[var(--text)]"
+                >
+                  {t(`emydpi.service_${service}`)}
+                </span>
+                <span className="flex items-center gap-2.5">
+                  <span className="text-[11px] font-semibold text-[var(--muted)]">
+                    {enabled ? t("emydpi.on") : t("emydpi.off")}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "inline-flex h-5 w-9 flex-none items-center rounded-full border p-0.5 transition-colors duration-200 ease-out motion-reduce:transition-none",
+                      enabled
+                        ? "border-[var(--accent)] bg-[var(--accent)]"
+                        : "border-[var(--border-strong)] bg-[var(--panel-3)]",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "block h-3.5 w-3.5 rounded-full shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none",
+                        enabled
+                          ? "translate-x-4 bg-white"
+                          : "translate-x-0 bg-[var(--muted)]",
+                      )}
+                    />
+                  </span>
+                </span>
               </button>
             );
           })}

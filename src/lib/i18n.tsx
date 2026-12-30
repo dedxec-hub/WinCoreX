@@ -1442,6 +1442,8 @@ const dictionary: Record<string, Entry> = {
   "emydpi.service_discord": { tr: "Discord", en: "Discord" },
   "emydpi.service_roblox": { tr: "Roblox", en: "Roblox" },
   "emydpi.service_wattpad": { tr: "Wattpad", en: "Wattpad" },
+  "emydpi.on": { tr: "Açık", en: "On" },
+  "emydpi.off": { tr: "Kapalı", en: "Off" },
   "emydpi.method_automatic": { tr: "Otomatik", en: "Automatic" },
   "emydpi.connectivity_test": { tr: "Bağlantı testi", en: "Connectivity test" },
   "emydpi.connectivity_test_desc": {
