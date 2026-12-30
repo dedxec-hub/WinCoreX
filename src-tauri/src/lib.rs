@@ -405,6 +405,7 @@ pub fn run() {
             start_emydpi,
             stop_emydpi,
             restart_emydpi,
+            set_emydpi_services,
             check_emydpi_connectivity,
             list_power_plans,
             get_active_power_plan,
@@ -1154,7 +1155,11 @@ fn get_emydpi_status(state: State<'_, AppState>) -> ApiResult<dpi::EmydpiStatus>
 }
 
 #[tauri::command(async)]
-fn start_emydpi(consent: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
+fn start_emydpi(
+    consent: bool,
+    services: Vec<String>,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
     let _operation = state.operations.begin(
         &["emydpi:runtime", "emydpi:logs"],
         "EMYDPI servisi başlatılıyor",
@@ -1163,7 +1168,7 @@ fn start_emydpi(consent: bool, state: State<'_, AppState>) -> ApiResult<ToolResu
     track_dpi(
         &state,
         "start_emydpi",
-        dpi::emydpi_start(&state.storage, consent),
+        dpi::emydpi_start(&state.storage, consent, &services),
     )
 }
 
@@ -1181,7 +1186,11 @@ fn stop_emydpi(consent: bool, state: State<'_, AppState>) -> ApiResult<ToolResul
 }
 
 #[tauri::command(async)]
-fn restart_emydpi(consent: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
+fn restart_emydpi(
+    consent: bool,
+    services: Vec<String>,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
     let _operation = state.operations.begin(
         &["emydpi:runtime", "emydpi:logs"],
         "EMYDPI servisi yeniden başlatılıyor",
@@ -1190,7 +1199,25 @@ fn restart_emydpi(consent: bool, state: State<'_, AppState>) -> ApiResult<ToolRe
     track_dpi(
         &state,
         "restart_emydpi",
-        dpi::emydpi_restart(&state.storage, consent),
+        dpi::emydpi_restart(&state.storage, consent, &services),
+    )
+}
+
+#[tauri::command(async)]
+fn set_emydpi_services(
+    services: Vec<String>,
+    consent: Option<bool>,
+    state: State<'_, AppState>,
+) -> ApiResult<dpi::EmydpiServicesResult> {
+    let _operation = state.operations.begin(
+        &["emydpi:runtime", "emydpi:logs"],
+        "EMYDPI hizmet seçimi uygulanıyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "set_emydpi_services",
+        dpi::emydpi_set_services(&state.storage, consent.unwrap_or(false), &services),
     )
 }
 

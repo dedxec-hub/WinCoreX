@@ -299,6 +299,14 @@ export interface EmydpiService {
   path: string | null;
 }
 
+export type EmydpiServiceId = "discord" | "roblox" | "wattpad";
+
+export interface EmydpiServicesResult {
+  success: boolean;
+  services: string[];
+  output: string;
+}
+
 export interface EmydpiCheck {
   id: string;
   url: string;

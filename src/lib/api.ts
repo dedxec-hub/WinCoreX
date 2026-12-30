@@ -8,6 +8,8 @@ import type {
   DnsInfo,
   DnsProvider,
   EmydpiStatus,
+  EmydpiServiceId,
+  EmydpiServicesResult,
   EmydpiCheck,
   FirewallRule,
   FirewallStatus,
@@ -165,10 +167,13 @@ export const api = {
     invoke<ToolResult>("set_service_startup", { name, startupType }),
 
   emydpiStatus: () => invoke<EmydpiStatus>("get_emydpi_status"),
-  emydpiStart: (consent: boolean) => invoke<ToolResult>("start_emydpi", { consent }),
+  emydpiStart: (consent: boolean, services: EmydpiServiceId[]) =>
+    invoke<ToolResult>("start_emydpi", { consent, services }),
   emydpiStop: (consent: boolean) => invoke<ToolResult>("stop_emydpi", { consent }),
-  emydpiRestart: (consent: boolean) =>
-    invoke<ToolResult>("restart_emydpi", { consent }),
+  emydpiRestart: (consent: boolean, services: EmydpiServiceId[]) =>
+    invoke<ToolResult>("restart_emydpi", { consent, services }),
+  setEmydpiServices: (services: EmydpiServiceId[]) =>
+    invoke<EmydpiServicesResult>("set_emydpi_services", { services, consent: true }),
   emydpiConnectivity: () => invoke<EmydpiCheck[]>("check_emydpi_connectivity"),
 
   powerPlans: () => invoke<PowerPlan[]>("list_power_plans"),

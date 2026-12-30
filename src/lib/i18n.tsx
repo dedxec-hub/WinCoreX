@@ -1444,6 +1444,27 @@ const dictionary: Record<string, Entry> = {
   "emydpi.service_wattpad": { tr: "Wattpad", en: "Wattpad" },
   "emydpi.on": { tr: "Açık", en: "On" },
   "emydpi.off": { tr: "Kapalı", en: "Off" },
+  "emydpi.applyServices": { tr: "Hizmetleri uygula", en: "Apply services" },
+  "emydpi.applyServicesConfirm": {
+    tr: "Seçilen hizmetler için hosts ve DNS kuralları güncellenecek. Devam edilsin mi?",
+    en: "Hosts and DNS rules will be updated for the selected services. Continue?",
+  },
+  "emydpi.applyServicesSuccess": {
+    tr: "Hizmet seçimi uygulandı",
+    en: "Service selection applied",
+  },
+  "emydpi.applyServicesError": {
+    tr: "Hizmet seçimi uygulanamadı",
+    en: "Service selection could not be applied",
+  },
+  "emydpi.selectAtLeastOne": {
+    tr: "En az bir hizmet seçin.",
+    en: "Select at least one service.",
+  },
+  "emydpi.servicesApplied": {
+    tr: "Etkin hizmetler",
+    en: "Effective services",
+  },
   "emydpi.method_automatic": { tr: "Otomatik", en: "Automatic" },
   "emydpi.connectivity_test": { tr: "Bağlantı testi", en: "Connectivity test" },
   "emydpi.connectivity_test_desc": {
@@ -1487,13 +1508,13 @@ const dictionary: Record<string, Entry> = {
   "emydpi.install_dir": { tr: "Kurulum klasörü", en: "Install folder" },
   "emydpi.services": { tr: "Hizmet seçimi", en: "Service selection" },
   "emydpi.services_desc": {
-    tr: "Bağlantı testinde kontrol edilecek hizmetleri seçin.",
-    en: "Select which services to check in the connectivity test.",
+    tr: "EMYDPI yönlendirmesi için hizmetleri seçin ve Uygula ile etkinleştirin.",
+    en: "Select services for EMYDPI routing and activate them with Apply.",
   },
   "emydpi.method": { tr: "Yöntem", en: "Method" },
   "emydpi.method_desc": {
-    tr: "Hizmet yapılandırması resmi EMYDPI istemcisi tarafından yönetilir; WinCore X yalnızca sabit servis işlemlerini çalıştırır.",
-    en: "Service configuration is managed by the official EMYDPI client; WinCore X only runs fixed service operations.",
+    tr: "Hizmet seçimi resmi EMYDPI betiği üzerinden doğrulanmış sabit liste ile uygulanır.",
+    en: "Service selection is applied through the official EMYDPI script with a validated fixed list.",
   },
   "emydpi.none": { tr: "Yok", en: "None" },
   "emydpi.running": { tr: "Çalışıyor", en: "Running" },

@@ -36,6 +36,13 @@ pub struct DpiConflict {
     pub detail: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmydpiServicesResult {
+    pub success: bool,
+    pub services: Vec<String>,
+    pub output: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct EmydpiStatus {
     pub installed: bool,
@@ -149,6 +156,76 @@ fn require_consent(consent: bool) -> ApiResult<()> {
             "Bu işlem için kullanıcı onayı gerekli.",
         ))
     }
+}
+
+fn require_admin_or_consent(consent: bool, admin: bool) -> ApiResult<()> {
+    if consent || admin {
+        Ok(())
+    } else {
+        Err(ApiError::admin(
+            "EMYDPI hizmet seçimini değiştirmek için yönetici izni veya kullanıcı onayı gerekli.",
+        ))
+    }
+}
+
+const EMYDPI_ALLOWED_SERVICES: [&str; 3] = ["Discord", "Roblox", "Wattpad"];
+
+/// Validates service names against the fixed EMYDPI allow-list, removes
+/// duplicates and returns them in deterministic Discord, Roblox, Wattpad order.
+fn normalize_emydpi_services(services: &[String]) -> ApiResult<Vec<String>> {
+    if services.is_empty() {
+        return Err(ApiError::validation(
+            "En az bir EMYDPI hizmeti seçilmelidir.",
+        ));
+    }
+    let mut selected = [false; EMYDPI_ALLOWED_SERVICES.len()];
+    for raw in services {
+        let index = if raw.eq_ignore_ascii_case("Discord") {
+            0
+        } else if raw.eq_ignore_ascii_case("Roblox") {
+            1
+        } else if raw.eq_ignore_ascii_case("Wattpad") {
+            2
+        } else {
+            return Err(ApiError::validation(format!(
+                "Geçersiz EMYDPI hizmeti: {raw}"
+            )));
+        };
+        selected[index] = true;
+    }
+    let ordered = EMYDPI_ALLOWED_SERVICES
+        .iter()
+        .zip(selected)
+        .filter_map(|(name, is_selected)| is_selected.then_some((*name).to_string()))
+        .collect::<Vec<_>>();
+    if ordered.is_empty() {
+        return Err(ApiError::validation(
+            "En az bir EMYDPI hizmeti seçilmelidir.",
+        ));
+    }
+    Ok(ordered)
+}
+
+/// Builds the fixed PowerShell template that invokes the installed EMYDPI
+/// script with `-Action install -Services <validated list>`. The service list
+/// is built only from canonical allow-listed names; no user text is embedded.
+fn emydpi_selection_script(services: &[String]) -> ApiResult<String> {
+    let ordered = normalize_emydpi_services(services)?;
+    let csv = ordered.join(",");
+    Ok(format!(
+        r#"
+$installDir = Join-Path $env:ProgramFiles 'EMYDPI'
+$scriptPath = Join-Path $installDir 'emydpi.ps1'
+if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {{
+  throw 'EMYDPI is not installed.'
+}}
+& powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath -Action install -Services '{csv}' -NoPrompt -NoAppRestart
+if ($LASTEXITCODE -ne 0) {{
+  throw "EMYDPI service selection failed (exit code $LASTEXITCODE)."
+}}
+Write-Output 'EMYDPI services applied: {csv}'
+"#
+    ))
 }
 
 fn default_install_dir() -> String {
@@ -417,24 +494,28 @@ pub fn emydpi_status(_storage: &Storage) -> ApiResult<EmydpiStatus> {
     })
 }
 
-pub fn emydpi_start(storage: &Storage, consent: bool) -> ApiResult<ToolResult> {
+pub fn emydpi_start(
+    storage: &Storage,
+    consent: bool,
+    services: &[String],
+) -> ApiResult<ToolResult> {
     require_consent(consent)?;
+    let ordered = normalize_emydpi_services(services)?;
     let started = Instant::now();
-    let script = r#"
-$serviceName = 'EMYDPIProxy'
-$svc = Get-Service -Name $serviceName -ErrorAction Stop
-if ($svc.Status -eq 'Running') {
-  Write-Output 'EMYDPIProxy zaten çalışıyor.'
-} else {
-  Start-Service -Name $serviceName -ErrorAction Stop
-  $svc.WaitForStatus('Running', [TimeSpan]::FromSeconds(20))
-  Write-Output 'EMYDPIProxy başlatıldı.'
-}
-"#;
-    let output = run_script(script, true, 60)?;
+    let script = emydpi_selection_script(&ordered)?;
+    let output = run_script(&script, true, 180)?;
     let duration = started.elapsed().as_millis() as u64;
-    append_log(storage, "INFO", &format!("start: {}", output.trim()));
-    let entry = HistoryEntry::new("op.xecdi_start", "xecdi", "EMYDPI service start", "safe");
+    append_log(
+        storage,
+        "INFO",
+        &format!("start ({}): {}", ordered.join(","), output.trim()),
+    );
+    let entry = HistoryEntry::new(
+        "op.xecdi_start",
+        "xecdi",
+        &format!("EMYDPI service start ({})", ordered.join(",")),
+        "safe",
+    );
     let _ = storage.record(entry, None);
     Ok(ToolResult::ok("emydpi.enable", output, duration))
 }
@@ -461,26 +542,65 @@ if ($svc.Status -eq 'Stopped') {
     Ok(ToolResult::ok("emydpi.disable", output, duration))
 }
 
-pub fn emydpi_restart(storage: &Storage, consent: bool) -> ApiResult<ToolResult> {
+pub fn emydpi_restart(
+    storage: &Storage,
+    consent: bool,
+    services: &[String],
+) -> ApiResult<ToolResult> {
     require_consent(consent)?;
+    let ordered = normalize_emydpi_services(services)?;
     let started = Instant::now();
-    let script = r#"
-$serviceName = 'EMYDPIProxy'
-$svc = Get-Service -Name $serviceName -ErrorAction Stop
-if ($svc.Status -ne 'Stopped') {
-  Stop-Service -Name $serviceName -Force -ErrorAction Stop
-  $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20))
-}
-Start-Service -Name $serviceName -ErrorAction Stop
-$svc.WaitForStatus('Running', [TimeSpan]::FromSeconds(20))
-Write-Output 'EMYDPIProxy yeniden başlatıldı.'
-"#;
-    let output = run_script(script, true, 60)?;
+    let script = emydpi_selection_script(&ordered)?;
+    let output = run_script(&script, true, 180)?;
     let duration = started.elapsed().as_millis() as u64;
-    append_log(storage, "INFO", &format!("restart: {}", output.trim()));
-    let entry = HistoryEntry::new("op.xecdi_restart", "xecdi", "EMYDPI service restart", "safe");
+    append_log(
+        storage,
+        "INFO",
+        &format!("restart ({}): {}", ordered.join(","), output.trim()),
+    );
+    let entry = HistoryEntry::new(
+        "op.xecdi_restart",
+        "xecdi",
+        &format!("EMYDPI service restart ({})", ordered.join(",")),
+        "safe",
+    );
     let _ = storage.record(entry, None);
     Ok(ToolResult::ok("emydpi.restart", output, duration))
+}
+
+pub fn emydpi_set_services(
+    storage: &Storage,
+    consent: bool,
+    services: &[String],
+) -> ApiResult<EmydpiServicesResult> {
+    let ordered = normalize_emydpi_services(services)?;
+    require_admin_or_consent(consent, is_admin())?;
+    let started = Instant::now();
+    let script = emydpi_selection_script(&ordered)?;
+    let output = run_script(&script, true, 180)?;
+    let duration = started.elapsed().as_millis() as u64;
+    append_log(
+        storage,
+        "INFO",
+        &format!(
+            "set_services ({}): {} ms · {}",
+            ordered.join(","),
+            duration,
+            output.trim()
+        ),
+    );
+    let entry = HistoryEntry::new(
+        "op.xecdi_services",
+        "xecdi",
+        &format!("EMYDPI services set ({})", ordered.join(",")),
+        "safe",
+    );
+    let _ = storage.record(entry, None);
+    Ok(EmydpiServicesResult {
+        success: true,
+        services: ordered,
+        output,
+    })
 }
 
 pub fn emydpi_connectivity(storage: &Storage) -> ApiResult<Vec<EmydpiCheck>> {
@@ -707,5 +827,85 @@ mod tests {
             serde_json::to_string(&Port443Kind::OwnStale).unwrap(),
             "\"own_stale\""
         );
+    }
+
+    fn services(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_string()).collect()
+    }
+
+    #[test]
+    fn emydpi_services_accept_only_allowed_names() {
+        for valid in ["Discord", "Roblox", "Wattpad", "discord", "ROBLOX"] {
+            assert!(
+                normalize_emydpi_services(&services(&[valid])).is_ok(),
+                "valid service was rejected: {valid}"
+            );
+        }
+        for invalid in [
+            "GoodbyeDPI",
+            "Zapret",
+            "Discord,Roblox",
+            "Discord; Remove-Item",
+            "Discord' ; whoami",
+            "",
+        ] {
+            assert!(
+                normalize_emydpi_services(&services(&[invalid])).is_err(),
+                "invalid service was accepted: {invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn emydpi_services_are_deduplicated_and_deterministically_ordered() {
+        let normalized = normalize_emydpi_services(&services(&[
+            "wattpad", "Discord", "Roblox", "discord", "Wattpad",
+        ]))
+        .expect("allowed services should normalize");
+        assert_eq!(normalized, services(&["Discord", "Roblox", "Wattpad"]));
+        let single = normalize_emydpi_services(&services(&["roblox", "Roblox"]))
+            .expect("duplicate should deduplicate");
+        assert_eq!(single, services(&["Roblox"]));
+    }
+
+    #[test]
+    fn emydpi_services_empty_list_is_rejected_before_script() {
+        let error = normalize_emydpi_services(&[]).expect_err("empty list must fail");
+        assert_eq!(error.code, "invalid_input");
+        let script_error = emydpi_selection_script(&[]).expect_err("empty list must not build script");
+        assert_eq!(script_error.code, "invalid_input");
+    }
+
+    #[test]
+    fn emydpi_services_unknown_name_fails_closed_without_powershell() {
+        let error = emydpi_selection_script(&services(&["Discord", "UnknownService"]))
+            .expect_err("unknown service must fail before PowerShell");
+        assert_eq!(error.code, "invalid_input");
+        assert!(error.message.contains("UnknownService"));
+    }
+
+    #[test]
+    fn emydpi_services_require_admin_or_consent() {
+        assert!(require_admin_or_consent(false, false).is_err());
+        assert!(require_admin_or_consent(true, false).is_ok());
+        assert!(require_admin_or_consent(false, true).is_ok());
+        assert!(require_consent(false).is_err());
+        assert!(require_consent(true).is_ok());
+    }
+
+    #[test]
+    fn emydpi_selection_template_uses_validated_install_services_forwarding() {
+        let script = emydpi_selection_script(&services(&["wattpad", "Discord"]))
+            .expect("script should be generated");
+        assert!(script.contains("Join-Path $env:ProgramFiles 'EMYDPI'"));
+        assert!(script.contains("emydpi.ps1"));
+        assert!(script.contains("-Action install"));
+        assert!(script.contains("-Services 'Discord,Wattpad'"));
+        assert!(script.contains("-NoPrompt"));
+        assert!(script.contains("-NoAppRestart"));
+        assert!(script.contains("Test-Path -LiteralPath $scriptPath"));
+        assert!(script.contains("throw 'EMYDPI is not installed.'"));
+        assert!(script.contains("if ($LASTEXITCODE -ne 0)"));
+        assert!(!script.contains("EMYDPI.bat"));
     }
 }

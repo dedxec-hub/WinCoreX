@@ -84,10 +84,16 @@ export function XecDpiPage() {
 
   const port443Kind = status?.port443_kind;
 
+  const enabledServices = SERVICE_OPTIONS.filter((service) => selectedServices[service]);
+
   const toggleService = async (checked: boolean) => {
     if (!status?.installed) return;
     if (checked) {
-      const output = await api.emydpiStart(true);
+      if (enabledServices.length === 0) {
+        toast.error(t("emydpi.applyServicesError"), t("emydpi.selectAtLeastOne"));
+        return;
+      }
+      const output = await api.emydpiStart(true, enabledServices);
       toast.success(t("emydpi.started"), output.output);
     } else {
       const output = await api.emydpiStop(true);
@@ -98,9 +104,50 @@ export function XecDpiPage() {
 
   const restart = async () => {
     if (!status?.installed) return;
-    const output = await api.emydpiRestart(true);
+    if (enabledServices.length === 0) {
+      toast.error(t("emydpi.applyServicesError"), t("emydpi.selectAtLeastOne"));
+      return;
+    }
+    const output = await api.emydpiRestart(true, enabledServices);
     toast.success(t("emydpi.restarted"), output.output);
     await loadStatus();
+  };
+
+  const applyServices = async () => {
+    if (!status?.installed) return;
+    if (enabledServices.length === 0) {
+      toast.error(t("emydpi.applyServicesError"), t("emydpi.selectAtLeastOne"));
+      return;
+    }
+    if (running) {
+      const result = await confirm({
+        title: t("emydpi.applyServices"),
+        description: t("emydpi.applyServicesConfirm"),
+        impact: t("emydpi.applyServicesConfirm"),
+        risk: "attention",
+        backupSupported: false,
+        requiresAdmin: true,
+        acknowledgeLabel: t("common.confirm"),
+      });
+      if (!result.confirmed) return;
+    }
+    setBusy("apply-services");
+    try {
+      const result = await api.setEmydpiServices(enabledServices);
+      toast.success(
+        t("emydpi.applyServicesSuccess"),
+        `${t("emydpi.servicesApplied")}: ${result.services.join(", ")}`,
+      );
+      await loadStatus();
+    } catch (error) {
+      const normalized = normalizeError(error);
+      toast.error(
+        t("emydpi.applyServicesError"),
+        normalized.detail || normalized.message || t("common.error"),
+      );
+    } finally {
+      setBusy(null);
+    }
   };
 
   const runConnectivity = async () => {
@@ -326,6 +373,22 @@ export function XecDpiPage() {
               </button>
             );
           })}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11.5px] text-[var(--muted)]">
+            {t("emydpi.applyServicesConfirm")}
+          </span>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<CheckCircle2 size={14} />}
+            onClick={() => void applyServices()}
+            disabled={!installed || busy !== null}
+            loading={busy === "apply-services"}
+          >
+            {t("emydpi.applyServices")}
+          </Button>
         </div>
 
         <div className="mt-4 grid gap-1 sm:grid-cols-[160px,1fr] sm:items-center">
