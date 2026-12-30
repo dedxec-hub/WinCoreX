@@ -1205,6 +1205,8 @@ export function OptimizationPage({
                     type="button"
                     onClick={() => setAdvancedOpen((v) => !v)}
                     className="flex w-full items-center justify-between p-3 text-left"
+                    aria-expanded={advancedOpen}
+                    aria-controls="advanced-panel"
                   >
                     <span>
                       <span className="block text-[11.5px] font-semibold text-[var(--warning)]">{t("opt.fpsAdvancedTitle")}</span>
@@ -1213,7 +1215,7 @@ export function OptimizationPage({
                     <ChevronDown size={14} className={cn("text-[var(--faint)] transition-transform", advancedOpen && "rotate-180")} />
                   </button>
                   {advancedOpen && (
-                    <div className="space-y-2 px-3 pb-3">
+                    <div id="advanced-panel" className="space-y-2 px-3 pb-3">
                       <InlineNotice tone="warning" icon={<AlertTriangle size={13} />}>
                         {t("opt.fpsCautionBanner")}
                       </InlineNotice>
