@@ -790,6 +790,7 @@ const dictionary: Record<string, Entry> = {
   "opt.fpsRollbackNote": { tr: "Geri alma: İşlem Geçmişi", en: "Rollback: Operation History" },
   "opt.fpsOptionalTitle": { tr: "İsteğe Bağlı Başlangıç ve Servis Adımları", en: "Optional Startup & Service Steps" },
   "opt.fpsOptionalDesc": { tr: "Yalnızca şu an etkin başlangıç öğeleri ve Otomatik servisler listelenir; hedef kapalı / El ile olur.", en: "Only currently enabled startup items and Automatic services are listed; the target is disabled / Manual." },
+  "opt.fpsOptionalSelected": { tr: "{n} seçili", en: "{n} selected" },
   "opt.fpsLoadFailed": { tr: "İsteğe bağlı adımlar yüklenemedi. Temel adımlar yine de kullanılabilir.", en: "Optional steps could not be loaded. The core steps remain usable." },
   "opt.fpsRetry": { tr: "Yeniden dene", en: "Retry" },
   "opt.fpsRunningNote": { tr: "Çalışan servisler durdurulmaz; yalnızca başlangıç türü değiştirilir.", en: "Running services are not stopped; only their startup type changes." },

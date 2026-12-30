@@ -137,6 +137,7 @@ export function OptimizationPage({
   const [networkBusy, setNetworkBusy] = useState<string | null>(null);
   const [fpsBusy, setFpsBusy] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [optionalOpen, setOptionalOpen] = useState(false);
   const [persById, setPersById] = useState<Record<string, PersonalizationSetting>>({});
   const [selectedTweaks, setSelectedTweaks] = useState<string[]>([]);
   const [startupItems, setStartupItems] = useState<StartupItem[]>([]);
@@ -1221,46 +1222,66 @@ export function OptimizationPage({
                   )}
                 </div>
 
-                <div>
-                  <div className="mb-2 text-[11.5px] font-semibold text-[var(--text)]">{t("opt.fpsOptionalTitle")}</div>
-                  <div className="mb-2 text-[10px] text-[var(--muted)]">{t("opt.fpsOptionalDesc")}</div>
-                  {optionalLoading ? (
-                    <div className="skeleton h-12 w-full" />
-                  ) : optionalFailed ? (
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10.5px] text-[var(--warning)]">{t("opt.fpsLoadFailed")}</span>
-                      <Button size="sm" variant="secondary" onClick={() => void loadOptional()}>{t("opt.fpsRetry")}</Button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2">
-                      {eligibleStartup.map((item) => {
-                        const key = `${item.location}|${item.name}`;
-                        const checked = selectedStartup.includes(key);
-                        const machine = !(item.location === "HKCU\\Run" || item.location === "Startup (user)");
-                        return (
-                          <button key={key} type="button" onClick={() => toggleStartup(key)} className={cn("flex items-start gap-3 rounded-[9px] border p-3 text-left", checked ? "border-[var(--accent-border)] bg-[var(--accent-soft)]" : "border-[var(--border)] bg-[var(--bg-elevated)]")}>
-                            <span className={cn("mt-0.5 grid h-4 w-4 flex-none place-items-center rounded-[4px] border", checked ? "border-[var(--accent)] bg-[var(--accent)] text-[#041312]" : "border-[var(--border-strong)]")}>{checked && <Check size={10} strokeWidth={3} />}</span>
-                            <span className="min-w-0 flex-1">
-                              <span className="text-[11.5px] font-semibold text-[var(--text)]">{item.name}</span>
-                              <span className="mt-0.5 block text-[10px] text-[var(--muted)]">{item.location}</span>
-                              <span className="mt-1 flex items-center gap-1.5"><RiskBadge level="attention" />{machine && <Badge tone="warning">{t("common.adminRequired")}</Badge>}<span className="text-[9.5px] text-[var(--faint)]">{onOff(item.enabled)} -&gt; {onOff(false)}</span></span>
-                            </span>
-                          </button>
-                        );
-                      })}
-                      {eligibleServices.map((svc) => {
-                        const checked = selectedServices.includes(svc.name);
-                        return (
-                          <button key={svc.name} type="button" onClick={() => toggleService(svc.name)} className={cn("flex items-start gap-3 rounded-[9px] border p-3 text-left", checked ? "border-[var(--accent-border)] bg-[var(--accent-soft)]" : "border-[var(--border)] bg-[var(--bg-elevated)]")}>
-                            <span className={cn("mt-0.5 grid h-4 w-4 flex-none place-items-center rounded-[4px] border", checked ? "border-[var(--accent)] bg-[var(--accent)] text-[#041312]" : "border-[var(--border-strong)]")}>{checked && <Check size={10} strokeWidth={3} />}</span>
-                            <span className="min-w-0 flex-1">
-                              <span className="text-[11.5px] font-semibold text-[var(--text)]">{svc.display_name || svc.name}</span>
-                              <span className="mt-0.5 block text-[10px] text-[var(--muted)]">{svc.name} · {svc.status}</span>
-                              <span className="mt-1 flex items-center gap-1.5"><RiskBadge level="attention" /><Badge tone="warning">{t("common.adminRequired")}</Badge><span className="text-[9.5px] text-[var(--faint)]">{svc.startup_type} -&gt; Manual</span></span>
-                            </span>
-                          </button>
-                        );
-                      })}
+                <div className="rounded-[9px] border border-[var(--border)] bg-[var(--bg-elevated)]">
+                  <button
+                    type="button"
+                    onClick={() => setOptionalOpen((v) => !v)}
+                    className="flex w-full items-center justify-between p-3 text-left"
+                    aria-expanded={optionalOpen}
+                    aria-controls="optional-startup-services-panel"
+                  >
+                    <span>
+                      <span className="block text-[11.5px] font-semibold text-[var(--warning)]">{t("opt.fpsOptionalTitle")}</span>
+                      <span className="mt-0.5 block text-[10px] text-[var(--muted)]">{t("opt.fpsOptionalDesc")}</span>
+                      {selectedStartup.length + selectedServices.length > 0 && (
+                        <span className="text-[10px] text-[var(--muted)] ml-2">
+                          {t("opt.fpsOptionalSelected", { n: selectedStartup.length + selectedServices.length })}
+                        </span>
+                      )}
+                    </span>
+                    <ChevronDown size={14} className={cn("text-[var(--faint)] transition-transform", optionalOpen && "rotate-180")} />
+                  </button>
+                  {optionalOpen && (
+                    <div id="optional-startup-services-panel" className="space-y-2 px-3 pb-3">
+                      {optionalLoading ? (
+                        <div className="skeleton h-12 w-full" />
+                      ) : optionalFailed ? (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10.5px] text-[var(--warning)]">{t("opt.fpsLoadFailed")}</span>
+                          <Button size="sm" variant="secondary" onClick={() => void loadOptional()}>{t("opt.fpsRetry")}</Button>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2">
+                          {eligibleStartup.map((item) => {
+                            const key = `${item.location}|${item.name}`;
+                            const checked = selectedStartup.includes(key);
+                            const machine = !(item.location === "HKCU\\Run" || item.location === "Startup (user)");
+                            return (
+                              <button key={key} type="button" onClick={() => toggleStartup(key)} className={cn("flex items-start gap-3 rounded-[9px] border p-3 text-left", checked ? "border-[var(--accent-border)] bg-[var(--accent-soft)]" : "border-[var(--border)] bg-[var(--bg-elevated)]")}>
+                                <span className={cn("mt-0.5 grid h-4 w-4 flex-none place-items-center rounded-[4px] border", checked ? "border-[var(--accent)] bg-[var(--accent)] text-[#041312]" : "border-[var(--border-strong)]")}>{checked && <Check size={10} strokeWidth={3} />}</span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="text-[11.5px] font-semibold text-[var(--text)]">{item.name}</span>
+                                  <span className="mt-0.5 block text-[10px] text-[var(--muted)]">{item.location}</span>
+                                  <span className="mt-1 flex items-center gap-1.5"><RiskBadge level="attention" />{machine && <Badge tone="warning">{t("common.adminRequired")}</Badge>}<span className="text-[9.5px] text-[var(--faint)]">{onOff(item.enabled)} -&gt; {onOff(false)}</span></span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {eligibleServices.map((svc) => {
+                            const checked = selectedServices.includes(svc.name);
+                            return (
+                              <button key={svc.name} type="button" onClick={() => toggleService(svc.name)} className={cn("flex items-start gap-3 rounded-[9px] border p-3 text-left", checked ? "border-[var(--accent-border)] bg-[var(--accent-soft)]" : "border-[var(--border)] bg-[var(--bg-elevated)]")}>
+                                <span className={cn("mt-0.5 grid h-4 w-4 flex-none place-items-center rounded-[4px] border", checked ? "border-[var(--accent)] bg-[var(--accent)] text-[#041312]" : "border-[var(--border-strong)]")}>{checked && <Check size={10} strokeWidth={3} />}</span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="text-[11.5px] font-semibold text-[var(--text)]">{svc.display_name || svc.name}</span>
+                                  <span className="mt-0.5 block text-[10px] text-[var(--muted)]">{svc.name} · {svc.status}</span>
+                                  <span className="mt-1 flex items-center gap-1.5"><RiskBadge level="attention" /><Badge tone="warning">{t("common.adminRequired")}</Badge><span className="text-[9.5px] text-[var(--faint)]">{svc.startup_type} -&gt; Manual</span></span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
