@@ -151,6 +151,7 @@ export function XecDpiPage() {
   };
 
   const runConnectivity = async () => {
+    if (!status?.installed) return;
     setBusy("connectivity");
     try {
       const result = await api.emydpiConnectivity();
@@ -168,7 +169,7 @@ export function XecDpiPage() {
   };
 
   const installed = Boolean(status?.installed);
-  const running = Boolean(status?.service_running);
+  const running = installed && Boolean(status?.service_running);
 
   // Title based on EMYDPI state
   const titleEmydpi = !installed
@@ -209,12 +210,12 @@ export function XecDpiPage() {
       )}
 
       {!installed && (
-        <InlineNotice tone="info" icon={<ExternalLink size={16} />} title={t("emydpi.official_guidance")}>
+        <InlineNotice tone="warning" icon={<AlertTriangle size={16} />} title={t("emydpi.not_installed_title")}>
           <p className="text-[12px] leading-relaxed">
-            {t("emydpi.official_guidance_desc")}
+            {t("emydpi.not_installed_desc")}
           </p>
           <a
-            className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold underline"
+            className="mt-2 inline-flex items-center gap-1.5 rounded-[7px] bg-[var(--accent)] px-3 py-1.5 text-[12px] font-semibold text-[#041312] transition-opacity hover:opacity-90"
             href={EMYDPI_RELEASES_URL}
             target="_blank"
             rel="noopener noreferrer"
@@ -284,6 +285,7 @@ export function XecDpiPage() {
         )}
       </Card>
 
+      {installed && (
       <InlineNotice
         tone={port443Tone}
         icon={
@@ -311,6 +313,7 @@ export function XecDpiPage() {
           </p>
         )}
       </InlineNotice>
+      )}
 
       <Card className="p-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -333,13 +336,19 @@ export function XecDpiPage() {
                 role="switch"
                 aria-checked={enabled}
                 aria-labelledby={labelId}
-                onClick={() =>
+                disabled={!installed}
+                aria-disabled={!installed}
+                onClick={() => {
+                  if (!installed) return;
                   setSelectedServices((previous) => ({
                     ...previous,
                     [service]: !previous[service],
-                  }))
-                }
-                className="flex w-full items-center justify-between gap-3 rounded-[9px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5 text-left transition-colors duration-150 ease-out hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-border)] motion-reduce:transition-none"
+                  }));
+                }}
+                className={cn(
+                  "flex w-full items-center justify-between gap-3 rounded-[9px] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2.5 text-left transition-colors duration-150 ease-out hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-border)] motion-reduce:transition-none",
+                  !installed && "cursor-not-allowed opacity-60",
+                )}
               >
                 <span
                   id={labelId}
@@ -391,6 +400,7 @@ export function XecDpiPage() {
           </Button>
         </div>
 
+        {installed && (
         <div className="mt-4 grid gap-1 sm:grid-cols-[160px,1fr] sm:items-center">
           <label
             htmlFor="emydpi-method"
@@ -410,6 +420,7 @@ export function XecDpiPage() {
             {t("emydpi.method_desc")}
           </p>
         </div>
+        )}
       </Card>
 
       <Card className="p-4">
@@ -431,7 +442,7 @@ export function XecDpiPage() {
             icon={<Activity size={14} />}
             onClick={() => void runConnectivity()}
             loading={busy === "connectivity"}
-            disabled={busy !== null}
+            disabled={!installed || busy !== null}
           >
             {t("emydpi.connectivity_test")}
           </Button>
@@ -490,6 +501,7 @@ export function XecDpiPage() {
         </div>
       </Card>
 
+      {installed && (
       <Card className="p-4">
         <button
           type="button"
@@ -562,6 +574,7 @@ export function XecDpiPage() {
           </div>
         )}
       </Card>
+      )}
     </div>
   );
 }

@@ -117,6 +117,32 @@ struct RawStatus {
     listeners: Option<Vec<RawListener>>,
     #[serde(default)]
     install_dir: String,
+    #[serde(default)]
+    exe_present: bool,
+    #[serde(default)]
+    script_present: bool,
+}
+
+/// Fail-closed installed decision: the EMYDPIProxy service must exist, its
+/// executable path must point at `%ProgramFiles%\EMYDPI\emy-service.exe`,
+/// and both the service executable and `emydpi.ps1` must be present on disk.
+/// Any missing signal means EMYDPI is treated as not installed.
+fn emydpi_installed(
+    svc_present: bool,
+    service_path: &str,
+    exe_present: bool,
+    script_present: bool,
+) -> bool {
+    svc_present
+        && exe_present
+        && script_present
+        && service_path
+            .to_lowercase()
+            .contains(r"\emydpi\emy-service.exe")
+}
+
+fn emydpi_service_running(installed: bool, service_state: &str) -> bool {
+    installed && service_state.eq_ignore_ascii_case("Running")
 }
 
 fn log_path(storage: &Storage) -> ApiResult<std::path::PathBuf> {
@@ -410,13 +436,14 @@ if ($svc) {
     pid=[int]$svc.ProcessId
   }
 }
-$installed = [bool]($svc -or (Test-Path -LiteralPath $exePath))
+$scriptPath = Join-Path $installDir 'emydpi.ps1'
 [pscustomobject]@{
-  installed=$installed
   service=$service
   services=@($serviceList)
   listeners=@($listeners)
   install_dir=[string]$installDir
+  exe_present=[bool](Test-Path -LiteralPath $exePath -PathType Leaf)
+  script_present=[bool](Test-Path -LiteralPath $scriptPath -PathType Leaf)
 } | ConvertTo-Json -Depth 6 -Compress
 "#;
     let output = run_script(script, false, 35)?;
@@ -434,11 +461,26 @@ pub fn emydpi_status(_storage: &Storage) -> ApiResult<EmydpiStatus> {
         .map(|service| service.state.clone())
         .filter(|state| !state.trim().is_empty())
         .unwrap_or_else(|| "NotInstalled".to_string());
-    let service_pid = raw_service.and_then(|service| service.pid).filter(|pid| *pid > 0);
     let service_path = raw_service
         .map(|service| service.path.clone())
         .unwrap_or_default();
-    let service_running = service_state.eq_ignore_ascii_case("Running");
+    let installed = emydpi_installed(
+        raw_service.is_some(),
+        &service_path,
+        raw.exe_present,
+        raw.script_present,
+    );
+    let service_running = emydpi_service_running(installed, &service_state);
+    let service_pid = if installed {
+        raw_service.and_then(|service| service.pid).filter(|pid| *pid > 0)
+    } else {
+        None
+    };
+    let reported_state = if installed {
+        service_state.clone()
+    } else {
+        "NotInstalled".to_string()
+    };
     let listeners = raw
         .listeners
         .unwrap_or_default()
@@ -449,9 +491,12 @@ pub fn emydpi_status(_storage: &Storage) -> ApiResult<EmydpiStatus> {
             path: listener.path.filter(|path| !path.trim().is_empty()),
         })
         .collect::<Vec<_>>();
+    let classification_pid = raw_service
+        .and_then(|service| service.pid)
+        .filter(|pid| *pid > 0);
     let classification = classify_port443(
         &service_state,
-        service_pid,
+        classification_pid,
         Some(service_path.as_str()),
         &listeners,
     );
@@ -480,9 +525,9 @@ pub fn emydpi_status(_storage: &Storage) -> ApiResult<EmydpiStatus> {
         raw.install_dir
     };
     Ok(EmydpiStatus {
-        installed: raw.installed,
+        installed,
         service_name: EMYDPI_SERVICE_NAME.to_string(),
-        service_state,
+        service_state: reported_state,
         service_running,
         service_pid,
         services,
@@ -907,5 +952,65 @@ mod tests {
         assert!(script.contains("throw 'EMYDPI is not installed.'"));
         assert!(script.contains("if ($LASTEXITCODE -ne 0)"));
         assert!(!script.contains("EMYDPI.bat"));
+    }
+
+    const EMY_EXE_PATH: &str = r"C:\Program Files\EMYDPI\emy-service.exe";
+    const FOREIGN_EXE_PATH: &str = r"C:\Tools\some-service.exe";
+
+    #[test]
+    fn emydpi_installed_requires_service_and_matching_path() {
+        assert!(emydpi_installed(true, EMY_EXE_PATH, true, true));
+        assert!(!emydpi_installed(false, EMY_EXE_PATH, true, true));
+        assert!(!emydpi_installed(true, FOREIGN_EXE_PATH, true, true));
+        assert!(!emydpi_installed(true, "", true, true));
+        // Quoted service path with trailing arguments still matches.
+        assert!(emydpi_installed(
+            true,
+            r#""C:\Program Files\EMYDPI\emy-service.exe" --flag"#,
+            true,
+            true
+        ));
+        // Case-insensitive match.
+        assert!(emydpi_installed(
+            true,
+            r"C:\PROGRAM FILES\emydpi\EMY-SERVICE.EXE",
+            true,
+            true
+        ));
+    }
+
+    #[test]
+    fn emydpi_installed_false_when_exe_or_script_missing() {
+        assert!(!emydpi_installed(true, EMY_EXE_PATH, false, true));
+        assert!(!emydpi_installed(true, EMY_EXE_PATH, true, false));
+        assert!(!emydpi_installed(true, EMY_EXE_PATH, false, false));
+        assert!(!emydpi_installed(false, FOREIGN_EXE_PATH, false, false));
+    }
+
+    #[test]
+    fn emydpi_installed_true_only_with_all_signals() {
+        let cases = [
+            (true, EMY_EXE_PATH, true, true, true),
+            (true, EMY_EXE_PATH, true, false, false),
+            (true, EMY_EXE_PATH, false, true, false),
+            (false, EMY_EXE_PATH, true, true, false),
+            (true, FOREIGN_EXE_PATH, true, true, false),
+        ];
+        for (svc, path, exe, script, expected) in cases {
+            assert_eq!(
+                emydpi_installed(svc, path, exe, script),
+                expected,
+                "svc={svc} path={path} exe={exe} script={script}"
+            );
+        }
+    }
+
+    #[test]
+    fn emydpi_service_running_is_gated_by_installed() {
+        assert!(emydpi_service_running(true, "Running"));
+        assert!(!emydpi_service_running(false, "Running"));
+        assert!(!emydpi_service_running(true, "Stopped"));
+        assert!(!emydpi_service_running(false, "Stopped"));
+        assert!(!emydpi_service_running(true, "NotInstalled"));
     }
 }

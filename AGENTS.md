@@ -15,7 +15,7 @@ Fork of WinCore X v0.79.0, performance-focused for gaming and FPS. Separate copy
 
 ## Fork Identity
 - Identifier: `com.wincorex.new`
-- Version: `0.79.22` (must sync across package.json, Cargo.toml, tauri.conf.json, vite.config.ts, Rust app_version)
+- Version: `0.79.25` (must sync across package.json, Cargo.toml, tauri.conf.json, vite.config.ts, Rust app_version)
 - v0.79.11 ÔÇö Final delivery of the optional FPS Optimize startup/service steps enhancement with all fixes from 0.79.10 (deterministic sort, multi-line confirmation enumeration, running-service note, no raw backend error in load failure, two new startup_features unit tests, 147 total) issued as the single clean versionÔåÆbinary mapping (4,626,432 bytes, SHA-256 `C076F7C217F0B3CFB246739B10E576310E60593205A412B15046B1B66A53280E`); 0.79.10 delivered as `2F18CA8A...365CD3F`; version sync to 0.79.11; all existing 145 tests preserved and 2 new ones added without regression.
 - App name: `WinCore X New`
 - Desktop location: `C:\Users\DedXecs\Desktop\WinCore X New`
@@ -30,6 +30,7 @@ Fork of WinCore X v0.79.0, performance-focused for gaming and FPS. Separate copy
 - Works only with a user-installed official EMYDPI; WinCore X bundles no EMYDPI files and never creates or calls BAT files.
 - Shows EMYDPI installed/not-installed status, one enable/disable control, per-service toggle switches for service selection (Discord, Roblox, Wattpad), automatic method and clear status.
 - Official Releases guidance is shown when EMYDPI is not installed; admin notice, port 443 warning and TR/EN consent modal are preserved.
+- Not-installed detection is fail-closed (`emydpi_installed` in `dpi.rs`): installed requires the `EMYDPIProxy` service, a service path under `%ProgramFiles%\EMYDPI\emy-service.exe`, the service executable and `emydpi.ps1` on disk; `service_running` is gated by installed. When not installed, all mutating XecDPI controls (main toggle, restart, per-service switches, Apply, connectivity test) are disabled and the port 443 / method / Advanced details are hidden.
 - Service status, service name, install folder, configured services and port 443 owner live only behind a collapsed Advanced disclosure gated by `xecdi.advanced`.
 - Backend commands are limited to `get_emydpi_status`, `start_emydpi`, `stop_emydpi`, `restart_emydpi`, `check_emydpi_connectivity`; service actions use fixed validated PowerShell templates on `EMYDPIProxy` with admin check and explicit consent. The service selection and automatic/manual method control on the page are local UI state used to filter connectivity checks; no configuration save command is exposed. Legacy rollback entries stay readable but report unsupported when executed.
 - Startup animation: main window appears immediately with at most a 240 ms fade; no overlay, and no fade under `prefers-reduced-motion`.

@@ -1487,6 +1487,11 @@ const dictionary: Record<string, Entry> = {
     tr: "EMYDPI servisi durmuş görünüyor ancak 443 portunda kendi dinleyicisi kalmış. Bu bilgilendirme amaçlıdır; servisi başlatmayı veya yeniden başlatmayı deneyin.",
     en: "The EMYDPI service appears stopped but its own listener remains on port 443. This is informational; try starting or restarting the service.",
   },
+  "emydpi.not_installed_title": { tr: "EMYDPI kurulu değil", en: "EMYDPI is not installed" },
+  "emydpi.not_installed_desc": {
+    tr: "Bu bilgisayarda EMYDPI kurulu değil. Devam etmek için resmi EMYDPI Releases sayfasından güncel sürümü indirin ve kurun.",
+    en: "EMYDPI is not installed on this computer. Download and install the latest release from the official EMYDPI Releases page to continue.",
+  },
   "emydpi.official_guidance": { tr: "Resmi rehberlik", en: "Official guidance" },
   "emydpi.official_guidance_desc": {
     tr: "EMYDPI kurulu değilse veya servis kullanılamıyorsa resmi EMYDPI Releases sayfasından güncel sürümü indirin ve kurun.",
