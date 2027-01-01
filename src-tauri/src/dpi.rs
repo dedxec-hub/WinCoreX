@@ -887,8 +887,8 @@ mod tests {
             );
         }
         for invalid in [
-            "GoodbyeDPI",
-            "Zapret",
+            "UnknownDPITool",
+            "SampleDPI",
             "Discord,Roblox",
             "Discord; Remove-Item",
             "Discord' ; whoami",
