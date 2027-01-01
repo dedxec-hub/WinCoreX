@@ -25,7 +25,8 @@ import { useToast } from "../components/ToastProvider";
 import { Badge } from "../components/Badges";
 import { Button, Card, InlineNotice, PageHeader, Toggle } from "../components/ui";
 
-const EMYDPI_RELEASES_URL = "https://github.com/yigitislamoglu/EMYDPI/releases";
+const EMYDPI_DOWNLOAD_URL =
+  "https://github.com/yigitislamoglu/EMYDPI/releases/download/v2.9.0/EMYDPI.zip";
 
 const SERVICE_OPTIONS = ["discord", "roblox", "wattpad"] as const;
 type ServiceOption = (typeof SERVICE_OPTIONS)[number];
@@ -216,7 +217,7 @@ export function XecDpiPage() {
           </p>
           <a
             className="mt-2 inline-flex items-center gap-1.5 rounded-[7px] bg-[var(--accent)] px-3 py-1.5 text-[12px] font-semibold text-[#041312] transition-opacity hover:opacity-90"
-            href={EMYDPI_RELEASES_URL}
+            href={EMYDPI_DOWNLOAD_URL}
             target="_blank"
             rel="noopener noreferrer"
           >

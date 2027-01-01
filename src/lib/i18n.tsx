@@ -1489,15 +1489,15 @@ const dictionary: Record<string, Entry> = {
   },
   "emydpi.not_installed_title": { tr: "EMYDPI kurulu değil", en: "EMYDPI is not installed" },
   "emydpi.not_installed_desc": {
-    tr: "Bu bilgisayarda EMYDPI kurulu değil. Devam etmek için resmi EMYDPI Releases sayfasından güncel sürümü indirin ve kurun.",
-    en: "EMYDPI is not installed on this computer. Download and install the latest release from the official EMYDPI Releases page to continue.",
+    tr: "Bu bilgisayarda EMYDPI kurulu değil. Devam etmek için aşağıdaki düğmeyle resmi EMYDPI ZIP dosyasını doğrudan indirin ve kurun.",
+    en: "EMYDPI is not installed on this computer. Use the button below to download the official EMYDPI ZIP directly and install it to continue.",
   },
   "emydpi.official_guidance": { tr: "Resmi rehberlik", en: "Official guidance" },
   "emydpi.official_guidance_desc": {
-    tr: "EMYDPI kurulu değilse veya servis kullanılamıyorsa resmi EMYDPI Releases sayfasından güncel sürümü indirin ve kurun.",
-    en: "If EMYDPI is not installed or the service is unavailable, download and install the latest release from the official EMYDPI Releases page.",
+    tr: "EMYDPI kurulu değilse veya servis kullanılamıyorsa resmi EMYDPI ZIP dosyasını doğrudan indirin ve kurun.",
+    en: "If EMYDPI is not installed or the service is unavailable, download the official EMYDPI ZIP directly and install it.",
   },
-  "emydpi.open_releases": { tr: "EMYDPI Releases sayfasını aç", en: "Open EMYDPI Releases page" },
+  "emydpi.open_releases": { tr: "EMYDPI'yi İndir (ZIP)", en: "Download EMYDPI (ZIP)" },
   "emydpi.consent_title": { tr: "Yönetici onayı gerekiyor", en: "Administrator approval required" },
   "emydpi.consent_body": {
     tr: "EMYDPIProxy hizmetini başlatmak, durdurmak veya yeniden başlatmak için yönetici ayrıcalıkları gerekir. Onaylayarak devam edin.",
