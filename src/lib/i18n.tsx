@@ -892,7 +892,7 @@ const dictionary: Record<string, Entry> = {
   "clean.windows_temp": { tr: "Windows geçici dosyaları", en: "Windows temporary files" },
   "clean.windows_temp.desc": { tr: "Windows\\Temp içindeki eski geçici dosyalar.", en: "Old temporary files inside Windows\\Temp." },
   "clean.prefetch": { tr: "Prefetch verileri", en: "Prefetch data" },
-  "clean.prefetch.desc": { tr: "Yalnızca 30 günden eski ön yükleme dosyalarını güvenle temizler.", en: "Safely clears prefetch files older than 30 days." },
+  "clean.prefetch.desc": { tr: "Tüm ön yükleme (.pf) dosyalarını temizler. İlk açılış kısa süre yavaşlayabilir.", en: "Clears all prefetch (.pf) files. First launches may be briefly slower." },
   "clean.browser": { tr: "Tarayıcı önbellekleri", en: "Browser caches" },
   "clean.browser.desc": { tr: "Chrome, Edge ve Firefox önbellekleri. Parola ve oturumlar korunur.", en: "Chrome, Edge and Firefox caches. Passwords and sessions are preserved." },
   "clean.thumbnail": { tr: "Küçük resim önbelleği", en: "Thumbnail cache" },
@@ -909,6 +909,11 @@ const dictionary: Record<string, Entry> = {
   "clean.game_cache.desc": {
     tr: "Tencent GameLoop ve WeGame istemcilerinin yalnızca cache, log ve temp klasörlerini temizler. Oyun dosyaları, ayarlar ve indirmeler korunur.",
     en: "Clears only the cache, log and temp folders of Tencent GameLoop and WeGame clients. Game files, settings and downloads are preserved.",
+  },
+  "clean.windows_logs": { tr: "Windows günlükleri", en: "Windows logs" },
+  "clean.windows_logs.desc": {
+    tr: "Windows\\Logs altında 7 günden eski .log/.etl dosyalarını temizler. CBS\\Persist ve Panther klasörleri hariç tutulur. Yönetici izni gerekir.",
+    en: "Clears .log/.etl files older than 7 days under Windows\\Logs. CBS\\Persist and Panther folders are excluded. Requires administrator access.",
   },
   "dns.title": { tr: "DNS Yöneticisi", en: "DNS Manager" },
   "dns.subtitle": {

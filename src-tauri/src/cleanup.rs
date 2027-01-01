@@ -57,7 +57,7 @@ pub struct CleanupDryRun {
     pub total_size: u64,
 }
 
-pub const ALL_OPTIONS: [&str; 10] = [
+pub const ALL_OPTIONS: [&str; 11] = [
     "temp",
     "windows_temp",
     "prefetch",
@@ -68,6 +68,7 @@ pub const ALL_OPTIONS: [&str; 10] = [
     "windows_update_cache",
     "recycle_bin",
     "game_cache",
+    "windows_logs",
 ];
 
 /// True when a cleanup option targets a protected location and therefore needs
@@ -77,6 +78,7 @@ pub fn requires_admin(id: &str) -> bool {
     matches!(
         id,
         "windows_update_cache" | "delivery_optimization" | "windows_temp" | "prefetch"
+            | "windows_logs"
     )
 }
 
@@ -142,6 +144,12 @@ pub fn options() -> Vec<CleanupOption> {
             "Oyun istemcisi önbellekleri",
             "Tencent GameLoop ve WeGame istemcilerinin yalnızca cache, log ve temp klasörlerini temizler. Oyun dosyaları, ayarlar ve indirmeler korunur.",
             "safe",
+        ),
+        (
+            "windows_logs",
+            "Windows günlükleri",
+            "Windows\\Logs altında 7 günden eski günlük dosyalarını (.log/.etl) temizler; CBS\\Persist ve Panther klasörleri hariç tutulur. Yönetici izni gerekir.",
+            "attention",
         ),
     ];
     rows.iter()
@@ -248,8 +256,41 @@ function Clear-WinCoreBrowserCache {{
   if (-not (Test-Path -LiteralPath $Root -ErrorAction SilentlyContinue)) {{ return }}
   $profiles = @(Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -eq 'Default' -or $_.Name -like 'Profile*' }})
   foreach ($profile in $profiles) {{
-    foreach ($relative in @('Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Service Worker\CacheStorage')) {{
+    foreach ($relative in @('Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Service Worker\CacheStorage')) {{
       Clear-WinCoreFolder (Join-Path $profile.FullName $relative)
+    }}
+  }}
+}}
+function Clear-WinCoreWindowsLogs {{
+  param([string]$Path)
+  if ([string]::IsNullOrWhiteSpace($Path)) {{ return }}
+  if (-not (Test-Path -LiteralPath $Path -ErrorAction SilentlyContinue)) {{ return }}
+  $cutoff = (Get-Date).AddDays(-7)
+  $items = @(Get-ChildItem -LiteralPath $Path -File -Force -Recurse -ErrorAction SilentlyContinue | Where-Object {{
+    ($_.Name -like '*.log' -or $_.Name -like '*.etl') -and $_.LastWriteTime -lt $cutoff -and $_.FullName -notlike '*\CBS\Persist*' -and $_.FullName -notlike '*\Panther\*'
+  }})
+  foreach ($item in $items) {{
+    $skip = $false
+    foreach ($pattern in $excludePatterns) {{
+      if ($item.FullName -like $pattern) {{ $skip = $true; break }}
+    }}
+    if ($skip) {{ continue }}
+    try {{
+      $size = [int64]$item.Length
+      if ($script:backupRoot) {{
+        $rel = $item.FullName -replace ':', '' -replace '[\\/]+', '\'
+        $dest = Join-Path $script:backupRoot $rel
+        $destDir = Split-Path -Parent $dest
+        if ($destDir) {{ New-Item -ItemType Directory -Path $destDir -Force | Out-Null }}
+        Move-Item -LiteralPath $item.FullName -Destination $dest -Force -ErrorAction Stop
+        $script:backupEntries += [pscustomobject]@{{ original = $item.FullName; backup = $dest }}
+      }} else {{
+        Remove-Item -LiteralPath $item.FullName -Force -ErrorAction Stop
+      }}
+      $script:freed += $size
+      $script:removed += 1
+    }} catch {{
+      $script:skipped += 1
     }}
   }}
 }}
@@ -334,6 +375,7 @@ if ($options -contains 'game_cache') {{
     Clear-WinCoreFolder $tempRoot
   }}
 }}
+if ($options -contains 'windows_logs') {{ Clear-WinCoreWindowsLogs (Join-Path $env:SystemRoot 'Logs') }}
 $payload = [ordered]@{{
   freed_bytes = [int64]$script:freed
   removed_files = [int64]$script:removed
@@ -418,9 +460,32 @@ function Get-WinCoreDryRunBrowser {{
   if (-not (Test-Path -LiteralPath $Root -ErrorAction SilentlyContinue)) {{ return }}
   $profiles = @(Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -eq 'Default' -or $_.Name -like 'Profile*' }})
   foreach ($profile in $profiles) {{
-    foreach ($relative in @('Cache','Code Cache','GPUCache','DawnGraphiteCache','DawnWebGPUCache','Service Worker\CacheStorage')) {{
+    foreach ($relative in @('Cache','Code Cache','GPUCache','DawnCache','DawnGraphiteCache','DawnWebGPUCache','Service Worker\CacheStorage')) {{
       Get-WinCoreDryRunFolder (Join-Path $profile.FullName $relative)
     }}
+  }}
+}}
+function Get-WinCoreDryRunWindowsLogs {{
+  param([string]$Path)
+  if ([string]::IsNullOrWhiteSpace($Path)) {{ return }}
+  if (-not (Test-Path -LiteralPath $Path -ErrorAction SilentlyContinue)) {{ $script:missing = $true; return }}
+  $cutoff = (Get-Date).AddDays(-7)
+  $items = @()
+  try {{
+    $all = @(Get-ChildItem -LiteralPath $Path -Force -Recurse -ErrorAction Stop)
+    $script:folderCount += @($all | Where-Object {{ $_.PSIsContainer }}).Count
+    $items = @($all | Where-Object {{ -not $_.PSIsContainer -and ($_.Name -like '*.log' -or $_.Name -like '*.etl') -and $_.LastWriteTime -lt $cutoff -and $_.FullName -notlike '*\CBS\Persist*' -and $_.FullName -notlike '*\Panther\*' }})
+  }} catch {{
+    $script:inaccessible = $true
+    return
+  }}
+  foreach ($item in $items) {{
+    $skip = $false
+    foreach ($pattern in $excludePatterns) {{
+      if ($item.FullName -like $pattern) {{ $skip = $true; break }}
+    }}
+    if ($skip) {{ continue }}
+    Add-WinCoreDryRunFile $item
   }}
 }}
 function Get-WinCoreDryRunRecycle {{
@@ -490,6 +555,10 @@ foreach ($opt in $options) {{
       Get-WinCoreDryRunFolder $tempRoot
     }}
     $paths += 'Tencent GameLoop/WeGame cache'
+  }} elseif ($opt -eq 'windows_logs') {{
+    $p = Join-Path $env:SystemRoot 'Logs'
+    $paths += $p
+    Get-WinCoreDryRunWindowsLogs $p
   }}
   $results += [pscustomobject]@{{
     id = $opt
@@ -1039,7 +1108,7 @@ function Get-WinCoreBrowserBytes {
   $total = [int64]0
   $profiles = @(Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile*' })
   foreach ($profile in $profiles) {
-    foreach ($relative in @('Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Service Worker\CacheStorage')) {
+    foreach ($relative in @('Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Service Worker\CacheStorage')) {
       $total += (Get-WinCoreBytes (Join-Path $profile.FullName $relative))
     }
   }
@@ -1191,6 +1260,12 @@ mod tests {
             .expect("known ids must be accepted");
         assert_eq!(ok, vec!["temp", "recycle_bin"]);
 
+        assert_eq!(
+            validated_ids(&["windows_logs".to_string()]).expect("windows_logs must be accepted"),
+            vec!["windows_logs"]
+        );
+        assert!(requires_admin("windows_logs"));
+
         assert!(validated_ids(&["nonsense".to_string()]).is_err());
         assert!(validated_ids(&["temp".to_string(), "nonsense".to_string()]).is_err());
         assert!(validated_ids(&[]).is_err());
@@ -1290,13 +1365,40 @@ mod tests {
     }
 
     #[test]
-    fn dry_run_script_covers_all_ten_options() {
+    fn dry_run_script_covers_all_eleven_options() {
+        assert_eq!(ALL_OPTIONS.len(), 11);
+        assert!(ALL_OPTIONS.contains(&"windows_logs"));
         for id in ALL_OPTIONS {
             let script = dry_run_script(&[id.to_string()]);
             assert!(
                 script.contains(&format!("$opt -eq '{id}'")),
                 "dry-run must have a dedicated branch for {id}"
             );
+        }
+    }
+
+    #[test]
+    fn windows_logs_scripts_filter_old_logs_and_exclude_cbs_panther() {
+        let dry = dry_run_script(&["windows_logs".to_string()]);
+        let clean = cleanup_script(&["windows_logs".to_string()], None);
+        for script in [&dry, &clean] {
+            assert!(script.contains("AddDays(-7)"), "7-day age filter required");
+            assert!(script.contains("*.log"), "log filter required");
+            assert!(script.contains("*.etl"), "etl filter required");
+            assert!(script.contains(r"CBS\Persist"), "CBS Persist exclusion required");
+            assert!(script.contains("Panther"), "Panther exclusion required");
+            assert!(
+                script.contains("Join-Path $env:SystemRoot 'Logs'"),
+                "fixed Logs root required"
+            );
+        }
+        assert!(dry.contains("$opt -eq 'windows_logs'"));
+        assert!(clean.contains("windows_logs"));
+        // Browser cache coverage: every profile, cache folders only.
+        for script in [&dry, &clean] {
+            assert!(script.contains("'DawnCache'"), "DawnCache must be scanned");
+            assert!(script.contains("$_.Name -eq 'Default' -or $_.Name -like 'Profile*'"));
+            assert!(!script.contains("Login Data"), "credentials must never be touched");
         }
     }
 
