@@ -1,4 +1,4 @@
-﻿# WinCore X New ÔÇö AGENTS.md
+﻿# WinCore X ÔÇö AGENTS.md
 
 ## Project Overview
 Fork of WinCore X v0.79.0, performance-focused for gaming and FPS. Separate copy from original WinCore X.
@@ -14,10 +14,11 @@ Fork of WinCore X v0.79.0, performance-focused for gaming and FPS. Separate copy
 - **Dark and light themes**: Keep both themes supported.
 
 ## Fork Identity
-- Identifier: `com.wincorex.new`
-- Version: `0.79.28` (must sync across package.json, Cargo.toml, tauri.conf.json, vite.config.ts, Rust app_version)
+- Identifier: `com.wincorex`
+- Version: `1.0.0` (must sync across package.json, Cargo.toml, tauri.conf.json, vite.config.ts, Rust app_version)
+- License: MIT (see `LICENSE`, copyright DedXec Hub); see `NOTICE.md` for third-party attribution. EMYDPI is a user-installed external reference under its own MIT license and is never bundled.
 - v0.79.11 ÔÇö Final delivery of the optional FPS Optimize startup/service steps enhancement with all fixes from 0.79.10 (deterministic sort, multi-line confirmation enumeration, running-service note, no raw backend error in load failure, two new startup_features unit tests, 147 total) issued as the single clean versionÔåÆbinary mapping (4,626,432 bytes, SHA-256 `C076F7C217F0B3CFB246739B10E576310E60593205A412B15046B1B66A53280E`); 0.79.10 delivered as `2F18CA8A...365CD3F`; version sync to 0.79.11; all existing 145 tests preserved and 2 new ones added without regression.
-- App name: `WinCore X New`
+- App name: `WinCore X`
 - Desktop location: `C:\Users\DedXecs\Desktop\WinCore X New`
 
 ## Screen Structure
