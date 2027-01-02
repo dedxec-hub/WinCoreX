@@ -86,19 +86,24 @@ jobs:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 30
-    env:
-      TEST_ROOT: ${{ runner.temp }}\WinCoreUpgradeTest
-      APP_DIR: ${{ runner.temp }}\WinCoreUpgradeTest\App
-      EVIDENCE_DIR: ${{ runner.temp }}\WinCoreUpgradeTest\evidence
     steps:
-      - name: Prepare evidence directory
+      # NOTE: the `runner` context is NOT available in job-level `env`.
+      # Paths are derived from RUNNER_TEMP in PowerShell and persisted via
+      # GITHUB_ENV so every step below shares the same values.
+      - name: Prepare paths and evidence directory
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force $env:EVIDENCE_DIR, $env:TEST_ROOT | Out-Null
+          $testRoot = Join-Path $env:RUNNER_TEMP 'WinCoreUpgradeTest'
+          $appDir = Join-Path $testRoot 'App'
+          $evidenceDir = Join-Path $testRoot 'evidence'
+          "TEST_ROOT=$testRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "APP_DIR=$appDir" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "EVIDENCE_DIR=$evidenceDir" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          New-Item -ItemType Directory -Force $evidenceDir, $testRoot | Out-Null
           "runner=$env:RUNNER_NAME image=$env:ImageVersion commit=$env:EXPECTED_COMMIT old_tag=$env:OLD_TAG" |
-            Set-Content "$env:EVIDENCE_DIR\environment.txt"
+            Set-Content "$evidenceDir\environment.txt"
           Get-ComputerInfo -Property WindowsProductName, WindowsVersion, OsBuildNumber |
-            Format-List | Out-File "$env:EVIDENCE_DIR\os.txt"
+            Format-List | Out-File "$evidenceDir\os.txt"
 
       - name: Download built v0.79.29 installer
         uses: actions/download-artifact@v4
