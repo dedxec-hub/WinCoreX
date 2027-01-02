@@ -135,7 +135,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $old = (Get-ChildItem "$env:TEST_ROOT\old\*_x64-setup.exe" | Select-Object -First 1).FullName
           $new = (Get-ChildItem "$env:TEST_ROOT\new\*_x64-setup.exe" | Select-Object -First 1).FullName
-          $dataDir = Join-Path $env:APPDATA 'com.wincorex.app'
+          # Data dir is resolved at launch per Storage::new precedence (see
+          # Invoke-AppLaunch); never assumed. Stale dirs are rejected by requiring
+          # creation at/after launch start.
+          $dataDir = $null
           $sentinel = 'e56-synthetic-sentinel'
 
           function Wait-ForCondition([string]$label, [int]$timeoutSec, [scriptblock]$check) {
@@ -195,6 +198,17 @@ jobs:
             $exe = Get-AppExe
             if (-not $exe) { throw "Application executable not found in $env:APP_DIR" }
             Write-Host "Launching ${label}: $exe"
+            $exeDir = Split-Path $exe -Parent
+            $markerPresent = (Test-Path (Join-Path $exeDir 'portable.marker')) -or (Test-Path (Join-Path $exeDir 'WinCoreX.portable'))
+            # Storage::new precedence: portable marker -> exe-dir data; otherwise
+            # %APPDATA%\com.wincorex.app, with exe-dir/%TEMP% WinCoreX-Data only as
+            # fallbacks when the primary path cannot be created.
+            $candidates = @(
+              @{ Path = (Join-Path $env:APP_DIR 'WinCoreX-Data'); Kind = 'portable-exedir' },
+              @{ Path = (Join-Path $env:APPDATA 'com.wincorex.app'); Kind = 'appdata' },
+              @{ Path = (Join-Path $env:TEMP 'WinCoreX-Data'); Kind = 'temp-fallback' }
+            )
+            $launchStart = Get-Date
             $proc = Start-Process -FilePath $exe -PassThru
             # Require a visible main window (bounded poll). GUI on hosted
             # runners can be slow/flaky; we assert handle+title only.
@@ -211,9 +225,52 @@ jobs:
               Start-Sleep -Seconds 2
             }
             if (-not $shown) { throw "$label produced no visible main window within 30s (GUI limitation or startup failure)" }
+            # Keep the app running and poll (bounded 30s) for the data dir it
+            # actually initializes. A dir counts only if created at/after launch
+            # start AND its backups\ subdir exists (Storage::from_dir creates it).
+            # Marker present -> only the portable path is legitimate; otherwise
+            # appdata wins and fallbacks are accepted only when newly created.
+            $resolved = $null; $resolvedKind = $null
+            $dataDeadline = (Get-Date).AddSeconds(30)
+            while ((Get-Date) -lt $dataDeadline) {
+              $proc.Refresh()
+              if ($proc.HasExited -and -not $resolved) { break }
+              $fresh = @()
+              foreach ($c in $candidates) {
+                if ((Test-Path $c.Path) -and (Test-Path (Join-Path $c.Path 'backups'))) {
+                  $created = (Get-Item $c.Path).CreationTime
+                  # Known path from the legacy launch stays valid for the upgraded
+                  # launch; any other pre-existing (stale) dir is rejected.
+                  if (($dataDir -and $c.Path -eq $dataDir) -or ($created -ge $launchStart.AddSeconds(-2))) { $fresh += $c }
+                }
+              }
+              if ($markerPresent) { $fresh = @($fresh | Where-Object Kind -eq 'portable-exedir') }
+              if ($fresh.Count -gt 1) { throw "Ambiguous data directories created by $label launch: $(($fresh | ForEach-Object Path) -join ', ')" }
+              if ($fresh.Count -eq 1) { $resolved = $fresh[0].Path; $resolvedKind = $fresh[0].Kind; break }
+              Start-Sleep -Seconds 2
+            }
+            $proc.Refresh()
+            $limitNote = if ($resolvedKind -eq 'appdata') { 'none: primary %APPDATA% path used' } else { 'LIMITATION: portable/TEMP fallback path used; this does not prove the primary %APPDATA% path' }
+            @(
+              "label=$label",
+              "resolved_data_dir=$resolved",
+              "resolved_kind=$resolvedKind",
+              "portable_marker_present=$markerPresent",
+              "exe_dir=$exeDir",
+              "pid=$($proc.Id)",
+              "process_exited_at_resolution=$($proc.HasExited)",
+              "main_window_title=$($proc.MainWindowTitle)",
+              "candidate_appdata=$(Join-Path $env:APPDATA 'com.wincorex.app')",
+              "candidate_exedir=$(Join-Path $env:APP_DIR 'WinCoreX-Data')",
+              "candidate_temp=$(Join-Path $env:TEMP 'WinCoreX-Data')",
+              "coverage=$limitNote"
+            ) | Set-Content "$env:EVIDENCE_DIR\data-dir-$label.txt"
+            if (-not $resolved) { throw "No data directory initialized by $label within 30s of window display (marker_present=$markerPresent); see evidence data-dir-$label.txt" }
+            Write-Host "$label initialized data dir ($resolvedKind): $resolved"
             try { $null = $proc.CloseMainWindow() } catch {}
             Start-Sleep -Seconds 3
             if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            return $resolved
           }
 
           function Assert-PreferencesFixture($p) {
@@ -251,11 +308,11 @@ jobs:
 
           # 1) Install genuine previous release
           Invoke-SilentInstall $old 'v0.78.48' $env:EXPECTED_OLD_VERSION
-          Invoke-AppLaunch 'v0.78.48'
+          $dataDir = Invoke-AppLaunch 'v0.78.48'
           Assert-InstallRegistration $env:EXPECTED_OLD_VERSION | Out-Null
 
           # 2) Schema-valid synthetic fixtures (storage.rs shapes)
-          if (-not (Test-Path $dataDir)) { throw "Data directory not created by old app launch: $dataDir" }
+          if (-not $dataDir -or -not (Test-Path $dataDir)) { throw "Legacy app did not initialize a data directory during launch (see evidence data-dir-v0.78.48.txt): $dataDir" }
           $prefsPath = Join-Path $dataDir 'preferences.json'
           $prefs = if (Test-Path $prefsPath) { Get-Content $prefsPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
           foreach ($f in 'theme', 'language', 'profile') {
@@ -316,7 +373,8 @@ jobs:
 
           # 4) Launch upgraded app; documented migrations may rewrite files,
           #    so hash equality is NOT required -- sentinel survival is.
-          Invoke-AppLaunch 'v0.79.29'
+          $dataDirAfter = Invoke-AppLaunch 'v0.79.29'
+          if ($dataDirAfter -ne $dataDir) { throw "Upgraded app resolved a different data directory: before=$dataDir after=$dataDirAfter" }
 
           $files = @($prefsPath, $histPath, $rollPath)
           foreach ($f in $files) {
