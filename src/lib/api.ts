@@ -7,12 +7,10 @@ import type {
   DefenderStatus,
   DnsInfo,
   DnsProvider,
-  DpiCheck,
-  DpiConfig,
-  DpiLists,
-  DpiLogs,
-  DpiStatus,
-  DpiStrategy,
+  EmydpiStatus,
+  EmydpiServiceId,
+  EmydpiServicesResult,
+  EmydpiCheck,
   FirewallRule,
   FirewallStatus,
   HistoryEntry,
@@ -24,6 +22,7 @@ import type {
   ToolResult,
   UpdaterConfig,
   PersonalizationState,
+  PowerPlan,
   PrivacyState,
   AppxInventory,
   AppxRemovalResult,
@@ -167,38 +166,21 @@ export const api = {
   setServiceStartup: (name: string, startupType: string) =>
     invoke<ToolResult>("set_service_startup", { name, startupType }),
 
-  dpiStatus: () => invoke<DpiStatus>("get_dpi_status"),
-  dpiConfig: () => invoke<DpiConfig>("get_dpi_config"),
-  saveDpiConfig: (config: DpiConfig) =>
-    invoke<DpiConfig>("save_dpi_config", { config }),
-  dpiStrategies: () => invoke<DpiStrategy[]>("get_dpi_strategies"),
-  dpiLists: () => invoke<DpiLists>("get_dpi_lists"),
-  saveDpiLists: (hostlist: string[], excludelist: string[]) =>
-    invoke<DpiLists>("save_dpi_lists", { hostlist, excludelist }),
-  seedDpiHostlist: () => invoke<DpiLists>("seed_dpi_hostlist"),
-  dpiLogs: () => invoke<DpiLogs>("get_dpi_logs"),
-  clearDpiLogs: () => invoke<void>("clear_dpi_logs"),
-  installDpiService: (consent: boolean) =>
-    invoke<ToolResult>("install_dpi_service", { consent }),
-  removeDpiService: (consent: boolean) =>
-    invoke<ToolResult>("remove_dpi_service", { consent }),
-  startDpi: (consent: boolean) => invoke<ToolResult>("start_dpi", { consent }),
-  stopDpi: (consent: boolean) => invoke<ToolResult>("stop_dpi", { consent }),
-  restartDpi: (consent: boolean) =>
-    invoke<ToolResult>("restart_dpi", { consent }),
-  setDpiEngine: (engine: string, consent: boolean) =>
-    invoke<DpiStatus>("set_dpi_engine", { engine, consent }),
-  cleanupDpi: (consent: boolean) =>
-    invoke<ToolResult>("cleanup_dpi", { consent }),
-  setDpiStartup: (enabled: boolean, consent: boolean) =>
-    invoke<ToolResult>("set_dpi_startup", { enabled, consent }),
-  installDpiDriver: (consent: boolean) =>
-    invoke<ToolResult>("install_dpi_driver", { consent }),
-  removeDpiDriver: (consent: boolean) =>
-    invoke<ToolResult>("remove_dpi_driver", { consent }),
-  checkDpiConnectivity: () => invoke<DpiCheck[]>("check_dpi_connectivity"),
-  runDpiBlockcheck: (target: string, consent: boolean) =>
-    invoke<DpiCheck[]>("run_dpi_blockcheck", { target, consent }),
+  emydpiStatus: () => invoke<EmydpiStatus>("get_emydpi_status"),
+  emydpiStart: (consent: boolean, services: EmydpiServiceId[]) =>
+    invoke<ToolResult>("start_emydpi", { consent, services }),
+  emydpiStop: (consent: boolean) => invoke<ToolResult>("stop_emydpi", { consent }),
+  emydpiRestart: (consent: boolean, services: EmydpiServiceId[]) =>
+    invoke<ToolResult>("restart_emydpi", { consent, services }),
+  setEmydpiServices: (services: EmydpiServiceId[]) =>
+    invoke<EmydpiServicesResult>("set_emydpi_services", { services, consent: true }),
+  emydpiConnectivity: () => invoke<EmydpiCheck[]>("check_emydpi_connectivity"),
+
+  powerPlans: () => invoke<PowerPlan[]>("list_power_plans"),
+  activePowerPlan: () => invoke<PowerPlan>("get_active_power_plan"),
+  setActivePowerPlan: (guid: string) =>
+    invoke<ToolResult>("set_active_power_plan", { guid }),
+  ensureUltimatePlan: () => invoke<string>("ensure_ultimate_plan"),
 
   personalizationState: () =>
     invoke<PersonalizationState>("get_personalization"),

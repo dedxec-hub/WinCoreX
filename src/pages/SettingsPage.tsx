@@ -458,6 +458,18 @@ export function SettingsPage() {
                   }
                 />
               </SettingsRow>
+              <SettingsRow
+                title={t("settings.startup_sound")}
+                description={t("settings.startup_sound_desc")}
+              >
+                <Toggle
+                  label={t("settings.startup_sound")}
+                  checked={preferences.startup_sound_enabled}
+                  onChange={(value) =>
+                    void savePreference({ startup_sound_enabled: value })
+                  }
+                />
+              </SettingsRow>
             </div>
           </Card>
 

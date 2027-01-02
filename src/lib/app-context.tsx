@@ -46,6 +46,7 @@ export const defaultPreferences: AppPreferences = {
   last_update_check: "",
   last_update_result: "",
   last_update_version: "",
+  startup_sound_enabled: true,
   auto_ram: {
     enabled: false,
     threshold_pct: 50,

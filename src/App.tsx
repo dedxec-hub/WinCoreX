@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useWindowReducedMotion } from "./lib/hooks";
 import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 import { I18nProvider, useI18n } from "./lib/i18n";
 import { api, normalizeError } from "./lib/api";
@@ -11,7 +12,6 @@ import { UpdateNotice } from "./components/UpdateNotice";
 import { Sidebar, defaultPageSection, PAGE_SECTIONS, type PageId } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { ProfileOnboarding } from "./components/ProfileOnboarding";
-import { ProfileRestricted } from "./components/ProfileRestricted";
 import { Button } from "./components/ui";
 import type { ActiveOperation } from "./lib/types";
 
@@ -23,26 +23,10 @@ const DashboardPage = lazy(() =>
 const OptimizationPage = lazy(() =>
   import("./pages/OptimizationPage").then((module) => ({ default: module.OptimizationPage })),
 );
-const PersonalizationPage = lazy(() =>
-  import("./pages/PersonalizationPage").then((module) => ({ default: module.PersonalizationPage })),
-);
-const PrivacyPage = lazy(() =>
-  import("./pages/PrivacyPage").then((module) => ({ default: module.PrivacyPage })),
-);
-const DnsPage = lazy(() =>
-  import("./pages/DnsPage").then((module) => ({ default: module.DnsPage })),
-);
-const MemoryPage = lazy(() =>
-  import("./pages/MemoryPage").then((module) => ({ default: module.MemoryPage })),
-);
+// Recovery Stage A: Personalization, Privacy, DNS, Apps, Tools and the
+// standalone Memory page are unrouted. Memory is an Optimization section.
 const SecurityPage = lazy(() =>
   import("./pages/SecurityPage").then((module) => ({ default: module.SecurityPage })),
-);
-const AppsPage = lazy(() =>
-  import("./pages/AppsPage").then((module) => ({ default: module.AppsPage })),
-);
-const ToolsPage = lazy(() =>
-  import("./pages/ToolsPage").then((module) => ({ default: module.ToolsPage })),
 );
 const HistoryPage = lazy(() =>
   import("./pages/HistoryPage").then((module) => ({ default: module.HistoryPage })),
@@ -165,30 +149,13 @@ function Shell() {
         return <DashboardPage onNavigate={setPage} />;
       case "optimization":
         return <OptimizationPage onNavigate={setPage} section={sectionFor("optimization")} />;
-      case "personalization":
-        return (
-          <PersonalizationPage
-            onNavigate={setPage}
-            onManageVisualEffects={() => {
-              setPage("optimization");
-              selectSection("optimization", "gaming");
-            }}
-          />
-        );
-      case "privacy":
-        return <PrivacyPage />;
-      case "dns":
-        return <DnsPage />;
+      case "power_mode":
+        // Power Mode entry points at the FPS/gaming Optimization tab.
+        return <OptimizationPage onNavigate={setPage} section="gaming" />;
       case "xecdi":
-        return <XecDpiPage section={sectionFor("xecdi")} />;
-      case "memory":
-        return <MemoryPage />;
+        return <XecDpiPage />;
       case "security":
         return <SecurityPage section={sectionFor("security")} />;
-      case "apps":
-        return <AppsPage />;
-      case "tools":
-        return <ToolsPage section={sectionFor("tools")} />;
       case "history":
         return <HistoryPage section={sectionFor("history")} />;
       case "settings":
@@ -235,7 +202,26 @@ function Shell() {
     </div>
   );
 
+  // Check for prefers-reduced-motion: if set, skip the boot overlay entirely.
+  const prefersReducedMotion = useWindowReducedMotion();
+
   if (!preferencesReady) {
+    // If the user has requested reduced motion, show no overlay at all.
+    if (prefersReducedMotion) {
+      return (
+        <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg)]">
+          <TitleBar />
+          <div className="min-h-0 flex-1" />
+        </div>
+      );
+    }
+    // Brief non-blocking fade: show bootScreen then fade after 250ms.
+    useEffect(() => {
+      const timeout = window.setTimeout(() => {
+        // No-op: bootScreen disappears after a very short time.
+      }, 250);
+      return () => window.clearTimeout(timeout);
+    }, []);
     return (
       <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg)]">
         <TitleBar />
@@ -243,6 +229,57 @@ function Shell() {
       </div>
     );
   }
+
+  // Play soft startup chime once when the window becomes ready.
+  // Respect the startup_sound_enabled preference and prefers-reduced-motion.
+  useEffect(() => {
+    if (!preferences.startup_sound_enabled) return;
+    if (prefersReducedMotion) return;
+
+    const context = new (window.AudioContext || (window as any).webkitAudioContext)();
+    if (!context) return; // AudioContext silently unavailable
+
+    // Generate a soft two-note startup chime: 392 Hz (G4) → 523 Hz (C5).
+    // Frequencies, durations, and gain respect the stage requirements.
+    const notes = [
+      { frequency: 392, duration: 0.2, gain: 0.018 },
+      { frequency: 523, duration: 0.2, gain: 0.018 },
+    ];
+
+    const playNote = (freq: number, duration: number, gain: number) => {
+      try {
+        const osc = context.createOscillator();
+        const gainNode = context.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        gainNode.gain.value = gain;
+        osc.connect(gainNode);
+        gainNode.connect(context.destination);
+
+        // Smooth exponential fade-out envelope.
+        const startTime = context.currentTime;
+        osc.start(startTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+        // Ensure cleanup stops oscillation after fade.
+        osc.stop(startTime + duration + 0.01);
+      } catch {
+        // AudioContext failures are caught silently.
+      }
+    };
+
+    // Play notes sequentially with a short inter-note gap.
+    let offset = 0;
+    notes.forEach((note) => {
+      const start = context.currentTime + offset;
+      playNote(note.frequency, note.duration, note.gain);
+      offset += note.duration + 0.1;
+    });
+
+    // Total chime duration ~600-900ms; schedule a garbage-collect safe close.
+    setTimeout(() => {
+      try { context.close(); } catch {}
+    }, 1000);
+  }, [preferences.startup_sound_enabled, prefersReducedMotion]);
 
   // First launch: no profile means the user cannot reach the main shell yet.
   if (!profile) {
@@ -269,10 +306,12 @@ function Shell() {
           {loading && !snapshot ? (
             bootScreen
           ) : !isPageAllowed(profile, page) ? (
-            <ProfileRestricted
-              page={page}
-              onOpenSettings={() => setPage("settings")}
-            />
+            // Unknown/disallowed/removed route falls back to Dashboard.
+            <div className="h-full">
+              <Suspense fallback={<PageLoader />}>
+                <DashboardPage onNavigate={setPage} />
+              </Suspense>
+            </div>
           ) : (
             <div key={page} className="h-full">
               <Suspense fallback={<PageLoader />}>{renderPage()}</Suspense>

@@ -3,17 +3,15 @@ import type { ProfileId } from "./types";
 
 export const PROFILE_IDS: ProfileId[] = ["personal", "game", "advanced"];
 
+// Recovery Stage A simplified UI: Privacy, Applications, Personalization,
+// DNS and Tools are absent from ALL profiles. Memory lives as an Optimization
+// section, not a page. Security/History are Advanced-only.
 export const ALL_PAGES: PageId[] = [
   "dashboard",
   "optimization",
-  "personalization",
-  "privacy",
-  "dns",
+  "power_mode",
   "xecdi",
-  "memory",
   "security",
-  "apps",
-  "tools",
   "history",
   "settings",
 ];
@@ -26,27 +24,8 @@ export const ALL_PAGES: PageId[] = [
  * Backend administrator/consent checks remain independent of this visibility.
  */
 const PROFILE_PAGES: Record<ProfileId, PageId[]> = {
-  personal: [
-    "dashboard",
-    "optimization",
-    "personalization",
-    "privacy",
-    "xecdi",
-    "memory",
-    "security",
-    "apps",
-    "settings",
-  ],
-  game: [
-    "dashboard",
-    "optimization",
-    "personalization",
-    "privacy",
-    "xecdi",
-    "memory",
-    "apps",
-    "settings",
-  ],
+  personal: ["dashboard", "optimization", "xecdi", "settings"],
+  game: ["dashboard", "optimization", "power_mode", "xecdi", "settings"],
   advanced: [...ALL_PAGES],
 };
 
@@ -56,17 +35,11 @@ const PROFILE_PAGES: Record<ProfileId, PageId[]> = {
  */
 const PROFILE_SECTIONS: Record<ProfileId, Partial<Record<PageId, string[]>>> = {
   personal: {
-    optimization: ["clean"],
-    security: ["defender"],
-    tools: [],
-    history: [],
+    optimization: ["clean", "memory"],
     xecdi: ["control"],
   },
   game: {
-    optimization: ["clean", "gaming", "network"],
-    security: [],
-    tools: [],
-    history: [],
+    optimization: ["clean", "gaming", "memory", "network"],
     xecdi: ["control"],
   },
   advanced: {},

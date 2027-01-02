@@ -765,12 +765,15 @@ mod tests {
 
     #[test]
     fn profile_visibility_and_onboarding_consistency() {
+        // Recovery Stage A: Privacy/Personalization pages are removed from
+        // all profiles and must not be registered as pages.
         let profiles = include_str!("../../src/lib/profiles.ts");
         assert!(
-            profiles.contains("\"privacy\""),
-            "privacy page must be registered"
+            !profiles.contains("\"privacy\""),
+            "privacy page must not be registered"
         );
-        assert!(profiles.contains("\"personalization\""));
+        assert!(!profiles.contains("\"personalization\""));
+        assert!(profiles.contains("\"power_mode\""));
         assert!(
             profiles.contains("export function visiblePagesFor"),
             "profiles must expose visiblePagesFor"

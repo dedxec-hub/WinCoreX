@@ -55,3 +55,7 @@ Thumbs.db
 
 # Tauri
 src-tauri/tauri-*.db
+
+# Internal stage reports (never shipped)
+Stage3_Report.md
+TODO_STAGE3.md

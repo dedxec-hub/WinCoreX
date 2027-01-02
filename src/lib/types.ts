@@ -139,6 +139,12 @@ export interface SmartAnalysis {
   total_recoverable: number;
 }
 
+export interface PowerPlan {
+  guid: string;
+  name: string;
+  is_active: boolean;
+}
+
 export interface HistoryEntry {
   id: string;
   timestamp: string;
@@ -222,6 +228,7 @@ export interface AppPreferences {
   minimize_to_tray: boolean;
   close_to_tray: boolean;
   always_on_top: boolean;
+  startup_sound_enabled: boolean;
   update_endpoint: string;
   auto_update_check: boolean;
   last_update_check: string;
@@ -266,86 +273,41 @@ export interface OperationSpec {
   backupSupported?: boolean;
 }
 
-export interface DpiConfig {
-  engine: string;
-  strategy_id: string;
-  filter: string;
-  custom_args: string[];
-  use_blacklist: boolean;
-}
-
-export interface DpiEngineStatus {
-  id: string;
-  label: string;
-  available: boolean;
-  version: string;
-  source: string;
-  license: string;
-}
-
-export interface DpiStrategy {
-  id: string;
-  args: string[];
-  recommended: boolean;
-  builtin: boolean;
-}
-
 export interface DpiConflict {
   id: string;
   detail: string;
 }
 
-export interface DpiStatus {
-  engine_available: boolean;
-  engine_version: string;
-  engine_dir: string;
-  engine_source: string;
-  engine_license: string;
-  engines: DpiEngineStatus[];
-  is_admin: boolean;
-  running: boolean;
-  ready: boolean;
-  mode: "service" | "process" | "stopped" | string;
-  active_engine: string;
-  selected_engine: string;
-  selected_strategy: string;
-  selected_filter: string;
+export interface EmydpiStatus {
+  installed: boolean;
   service_name: string;
-  service_installed: boolean;
-  service_owned: boolean;
-  service_running: boolean;
   service_state: string;
-  service_start_mode: string;
-  service_command: string;
-  process_running: boolean;
-  process_id: number | null;
-  driver_installed: boolean;
-  driver_state: string;
-  driver_name: string;
-  autostart: boolean;
-  active_strategy: string;
-  active_filter: string;
-  active_args: string;
+  service_running: boolean;
+  service_pid: number | null;
+  services: EmydpiService[];
+  install_dir: string;
+  port443_busy_by: string | null;
+  port443_kind: "free" | "own" | "foreign" | "own_stale";
   conflicts: DpiConflict[];
+  is_admin: boolean;
 }
 
-export interface DpiLists {
-  hostlist: string[];
-  excludelist: string[];
-  effective_count: number;
-  hostlist_path: string;
-  excludelist_path: string;
-  effective_path: string;
+export interface EmydpiService {
+  name: string;
+  state: string;
+  pid: number | null;
+  path: string | null;
 }
 
-export interface DpiLogs {
-  lines: string[];
-  path: string;
-  engine_lines: string[];
-  engine_path: string;
+export type EmydpiServiceId = "discord" | "roblox" | "wattpad";
+
+export interface EmydpiServicesResult {
+  success: boolean;
+  services: string[];
+  output: string;
 }
 
-export interface DpiCheck {
+export interface EmydpiCheck {
   id: string;
   url: string;
   ok: boolean;

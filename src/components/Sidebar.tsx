@@ -6,19 +6,14 @@ import {
   Cpu,
   Gamepad2,
   Gauge,
-  Globe2,
   HardDrive,
-  LockKeyhole,
-  MemoryStick,
   Network,
-  Package,
-  Palette,
   Settings,
   Shield,
   SlidersHorizontal,
   Sparkles,
   UserRound,
-  Wrench,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { cn, formatUptime } from "../lib/utils";
@@ -38,6 +33,7 @@ const profileIcons: Record<ProfileId, LucideIcon> = {
 export type PageId =
   | "dashboard"
   | "optimization"
+  | "power_mode"
   | "personalization"
   | "privacy"
   | "dns"
@@ -58,16 +54,12 @@ export const PAGE_SECTIONS: Partial<Record<PageId, NavSection[]>> = {
   optimization: [
     { id: "clean", labelKey: "opt.tab.clean" },
     { id: "gaming", labelKey: "opt.tab.gaming" },
+    { id: "memory", labelKey: "nav.memory" },
     { id: "network", labelKey: "opt.tab.network" },
   ],
   security: [
     { id: "firewall", labelKey: "security.tab.firewall" },
     { id: "defender", labelKey: "security.tab.defender" },
-  ],
-  tools: [
-    { id: "repair", labelKey: "tools.tab.repair" },
-    { id: "startup", labelKey: "tools.startup" },
-    { id: "services", labelKey: "tools.services" },
   ],
   history: [
     { id: "all", labelKey: "history.filter.all" },
@@ -97,21 +89,14 @@ const groups: { labelKey: string; items: NavItem[] }[] = [
     items: [
       { id: "dashboard", icon: Gauge, labelKey: "nav.dashboard" },
       { id: "optimization", icon: Sparkles, labelKey: "nav.optimization" },
-      { id: "personalization", icon: Palette, labelKey: "nav.personalization" },
-      { id: "dns", icon: Globe2, labelKey: "nav.dns" },
+      { id: "power_mode", icon: Zap, labelKey: "nav.power_mode" },
       { id: "xecdi", icon: Network, labelKey: "nav.xecdi" },
-      { id: "memory", icon: MemoryStick, labelKey: "nav.memory" },
       { id: "security", icon: Shield, labelKey: "nav.security" },
-      { id: "privacy", icon: LockKeyhole, labelKey: "nav.privacy" },
-      { id: "apps", icon: Package, labelKey: "nav.apps" },
     ],
   },
   {
     labelKey: "nav.group.maintain",
-    items: [
-      { id: "tools", icon: Wrench, labelKey: "nav.tools" },
-      { id: "history", icon: Clock3, labelKey: "nav.history" },
-    ],
+    items: [{ id: "history", icon: Clock3, labelKey: "nav.history" }],
   },
   {
     labelKey: "nav.group.app",

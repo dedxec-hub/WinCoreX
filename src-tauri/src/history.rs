@@ -32,6 +32,15 @@ fn restore_registry(files: &[String], admin: bool) -> ApiResult<String> {
     run_script(&script, admin, 180)
 }
 
+fn unsupported_legacy_xecdi(kind: &str) -> ApiResult<String> {
+    Err(ApiError::new(
+        "unsupported_rollback",
+        format!(
+            "Eski XecDPI {kind} geri alma kaydı artık desteklenmiyor; yalnızca EMYDPI kullanılabilir."
+        ),
+    ))
+}
+
 fn restore_firewall(file: &str) -> ApiResult<String> {
     if !Path::new(file).is_file() {
         return Err(ApiError::new(
@@ -44,6 +53,14 @@ fn restore_firewall(file: &str) -> ApiResult<String> {
         quote_ps(file)
     );
     run_script(&script, true, 180)
+}
+
+fn restore_power_plan_with<F>(previous_guid: &str, set_active: F) -> ApiResult<String>
+where
+    F: FnOnce(&str) -> ApiResult<String>,
+{
+    let guid = crate::power::normalize_guid(previous_guid)?;
+    set_active(&guid)
 }
 
 fn execute_action(action: &RollbackAction, storage: &Storage) -> ApiResult<String> {
@@ -60,25 +77,20 @@ fn execute_action(action: &RollbackAction, storage: &Storage) -> ApiResult<Strin
             cloud: *cloud,
             samples: *samples,
         }),
-        RollbackAction::DpiService {
-            remove,
-            start,
-            bin_path,
-            display_name,
-        } => crate::dpi::restore_service(
-            *remove,
-            *start,
-            bin_path.as_deref(),
-            display_name.as_deref(),
-        ),
-        RollbackAction::DpiDriver { remove, exe_path } => {
-            crate::dpi::restore_driver(*remove, exe_path.as_deref())
-        }
+        RollbackAction::DpiService { .. } => unsupported_legacy_xecdi("servis"),
+        RollbackAction::DpiDriver { .. } => unsupported_legacy_xecdi("sürücü"),
         RollbackAction::CleanupFiles { root, .. } => {
             crate::cleanup::restore_files(root, storage.backups_dir())
         }
         RollbackAction::RegistryValues { entries } => {
             crate::personalization::restore_registry_values(entries)
+        }
+        RollbackAction::PowerPlan { previous_guid, .. } => {
+            restore_power_plan_with(previous_guid, |guid| {
+                crate::power::activate(guid).map(|plan| {
+                    format!("Güç planı geri yüklendi: {}", plan.name)
+                })
+            })
         }
     }
 }
@@ -105,6 +117,10 @@ fn scope_detail(action: &RollbackAction) -> String {
         RollbackAction::RegistryValues { entries } => {
             format!("scope=personalization:{} registry value(s)", entries.len())
         }
+        RollbackAction::PowerPlan {
+            previous_guid,
+            previous_name,
+        } => format!("scope=power_plan: restore {previous_name} ({previous_guid})"),
     }
 }
 
@@ -498,5 +514,23 @@ mod tests {
         assert!(rollbacks.contains_key(&id));
 
         cleanup(&dir);
+    }
+
+    #[test]
+    fn power_plan_restore_passes_previous_guid_to_set_active() {
+        let previous = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        let mut called_with = None;
+        let result = restore_power_plan_with(previous, |guid| {
+            called_with = Some(guid.to_string());
+            Ok("restored".to_string())
+        });
+        assert!(result.is_ok());
+        assert_eq!(called_with.as_deref(), Some(previous));
+
+        let error = restore_power_plan_with("not-a-guid", |_| {
+            panic!("invalid GUID must be rejected before activation")
+        })
+        .expect_err("invalid rollback GUID must fail closed");
+        assert_eq!(error.code, "invalid_input");
     }
 }

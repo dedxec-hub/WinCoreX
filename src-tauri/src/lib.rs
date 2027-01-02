@@ -13,6 +13,7 @@ mod history;
 mod network;
 mod operations;
 mod personalization;
+mod power;
 mod powershell;
 mod privacy;
 mod smart;
@@ -29,7 +30,9 @@ mod window;
 mod winget;
 
 use crate::error::{ApiError, ApiResult};
-use crate::storage::{AppPreferences, AutoRamSettings, HistoryEntry, Storage, DEFAULT_RETENTION_DAYS};
+use crate::storage::{
+    AppPreferences, AutoRamSettings, HistoryEntry, RollbackAction, Storage, DEFAULT_RETENTION_DAYS,
+};
 use crate::system::{MemoryInfo, SystemInfo, SystemMonitor, SystemSnapshot};
 use crate::deep_clean::{get_browser_cache_scan, get_windows_update_cache_scan, flush_dns_cache, empty_recycle_bin};
 use crate::types::ToolResult;
@@ -398,27 +401,16 @@ pub fn run() {
             get_services,
             control_service,
             set_service_startup,
-            get_dpi_status,
-            get_dpi_config,
-            save_dpi_config,
-            get_dpi_strategies,
-            get_dpi_lists,
-            save_dpi_lists,
-            seed_dpi_hostlist,
-            get_dpi_logs,
-            clear_dpi_logs,
-            install_dpi_service,
-            remove_dpi_service,
-            start_dpi,
-            stop_dpi,
-            restart_dpi,
-            set_dpi_engine,
-            cleanup_dpi,
-            set_dpi_startup,
-            install_dpi_driver,
-            remove_dpi_driver,
-            check_dpi_connectivity,
-            run_dpi_blockcheck,
+            get_emydpi_status,
+            start_emydpi,
+            stop_emydpi,
+            restart_emydpi,
+            set_emydpi_services,
+            check_emydpi_connectivity,
+            list_power_plans,
+            get_active_power_plan,
+            set_active_power_plan,
+            ensure_ultimate_plan,
             get_personalization,
             set_personalization,
             get_privacy,
@@ -1158,287 +1150,147 @@ fn track_dpi<T>(
 }
 
 #[tauri::command(async)]
-fn get_dpi_status(app: tauri::AppHandle, state: State<'_, AppState>) -> ApiResult<dpi::DpiStatus> {
-    dpi::status(&app, &state.storage)
+fn get_emydpi_status(state: State<'_, AppState>) -> ApiResult<dpi::EmydpiStatus> {
+    dpi::emydpi_status(&state.storage)
 }
 
 #[tauri::command(async)]
-fn get_dpi_config(state: State<'_, AppState>) -> dpi::DpiConfig {
-    dpi::load_config(&state.storage)
-}
-
-#[tauri::command(async)]
-fn save_dpi_config(
-    config: dpi::DpiConfig,
+fn start_emydpi(
+    consent: bool,
+    services: Vec<String>,
     state: State<'_, AppState>,
-) -> ApiResult<dpi::DpiConfig> {
+) -> ApiResult<ToolResult> {
     let _operation = state.operations.begin(
-        &["dpi:configuration"],
-        "XecDPI yapılandırması kaydediliyor",
+        &["emydpi:runtime", "emydpi:logs"],
+        "EMYDPI servisi başlatılıyor",
         false,
     )?;
     track_dpi(
         &state,
-        "save_config",
-        dpi::save_config(&state.storage, config),
+        "start_emydpi",
+        dpi::emydpi_start(&state.storage, consent, &services),
     )
 }
 
 #[tauri::command(async)]
-fn get_dpi_strategies(state: State<'_, AppState>) -> Vec<dpi::DpiStrategy> {
-    dpi::strategies(&state.storage)
+fn stop_emydpi(consent: bool, state: State<'_, AppState>) -> ApiResult<ToolResult> {
+    let _operation =
+        state
+            .operations
+            .begin(&["emydpi:runtime", "emydpi:logs"], "EMYDPI servisi durduruluyor", false)?;
+    track_dpi(
+        &state,
+        "stop_emydpi",
+        dpi::emydpi_stop(&state.storage, consent),
+    )
 }
 
 #[tauri::command(async)]
-fn get_dpi_lists(state: State<'_, AppState>) -> ApiResult<dpi::DpiLists> {
+fn restart_emydpi(
+    consent: bool,
+    services: Vec<String>,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let _operation = state.operations.begin(
+        &["emydpi:runtime", "emydpi:logs"],
+        "EMYDPI servisi yeniden başlatılıyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "restart_emydpi",
+        dpi::emydpi_restart(&state.storage, consent, &services),
+    )
+}
+
+#[tauri::command(async)]
+fn set_emydpi_services(
+    services: Vec<String>,
+    consent: Option<bool>,
+    state: State<'_, AppState>,
+) -> ApiResult<dpi::EmydpiServicesResult> {
+    let _operation = state.operations.begin(
+        &["emydpi:runtime", "emydpi:logs"],
+        "EMYDPI hizmet seçimi uygulanıyor",
+        false,
+    )?;
+    track_dpi(
+        &state,
+        "set_emydpi_services",
+        dpi::emydpi_set_services(&state.storage, consent.unwrap_or(false), &services),
+    )
+}
+
+#[tauri::command(async)]
+fn check_emydpi_connectivity(state: State<'_, AppState>) -> ApiResult<Vec<dpi::EmydpiCheck>> {
+    track_dpi(
+        &state,
+        "emydpi_connectivity",
+        dpi::emydpi_connectivity(&state.storage),
+    )
+}
+
+#[tauri::command(async)]
+fn list_power_plans() -> ApiResult<Vec<power::PowerPlan>> {
+    power::list()
+}
+
+#[tauri::command(async)]
+fn get_active_power_plan() -> ApiResult<power::PowerPlan> {
+    power::active()
+}
+
+#[tauri::command(async)]
+fn set_active_power_plan(
+    guid: String,
+    state: State<'_, AppState>,
+) -> ApiResult<ToolResult> {
+    let normalized = power::normalize_guid(&guid)?;
+    let resource = format!("power:plan:{}", normalized);
     let _operation = state
         .operations
-        .begin(&["dpi:lists"], "XecDPI listeleri okunuyor", false)?;
-    dpi::lists(&state.storage)
+        .begin_owned([resource], "Güç planı değiştiriliyor", false)?;
+    let (result, rollback) = power::set_active(&normalized)?;
+    if let Some(action) = rollback {
+        if let RollbackAction::PowerPlan {
+            previous_guid,
+            previous_name,
+        } = &action
+        {
+            let entry = HistoryEntry::new(
+                "op.power_plan",
+                "system",
+                format!("Power plan: {previous_name} -> {normalized}"),
+                "safe",
+            )
+            .details(vec![
+                format!("previous_guid={previous_guid}"),
+                format!("previous_name={previous_name}"),
+                format!("target_guid={normalized}"),
+            ]);
+            state.storage.record(entry, Some(action))?;
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command(async)]
-fn save_dpi_lists(
-    hostlist: Vec<String>,
-    excludelist: Vec<String>,
-    state: State<'_, AppState>,
-) -> ApiResult<dpi::DpiLists> {
-    let _operation =
-        state
-            .operations
-            .begin(&["dpi:lists"], "XecDPI listeleri kaydediliyor", false)?;
-    track_dpi(
-        &state,
-        "save_lists",
-        dpi::save_lists(&state.storage, hostlist, excludelist),
-    )
-}
-
-#[tauri::command(async)]
-fn seed_dpi_hostlist(state: State<'_, AppState>) -> ApiResult<dpi::DpiLists> {
-    let _operation = state.operations.begin(
-        &["dpi:lists"],
-        "XecDPI varsayılan hostlist yazılıyor",
+fn ensure_ultimate_plan(state: State<'_, AppState>) -> ApiResult<String> {
+    let _operation = state.operations.begin_owned(
+        ["power:plan:create".to_string()],
+        "Ultimate Performance planı oluşturuluyor",
         false,
     )?;
-    track_dpi(&state, "seed_hostlist", dpi::seed_hostlist(&state.storage))
-}
-
-#[tauri::command(async)]
-fn get_dpi_logs(state: State<'_, AppState>) -> ApiResult<dpi::DpiLogs> {
-    let _operation = state
-        .operations
-        .begin(&["dpi:logs"], "XecDPI günlükleri okunuyor", false)?;
-    dpi::logs(&state.storage)
-}
-
-#[tauri::command(async)]
-fn clear_dpi_logs(state: State<'_, AppState>) -> ApiResult<()> {
-    let _operation =
-        state
-            .operations
-            .begin(&["dpi:logs"], "XecDPI günlükleri temizleniyor", false)?;
-    dpi::clear_logs(&state.storage)
-}
-
-#[tauri::command(async)]
-fn install_dpi_service(
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<ToolResult> {
-    let _operation = state.operations.begin(
-        &["dpi:runtime", "dpi:logs"],
-        "XecDPI servisi kuruluyor",
-        false,
-    )?;
-    track_dpi(
-        &state,
-        "install_service",
-        dpi::install_service(&app, &state.storage, consent),
+    let guid = power::ensure_ultimate()?;
+    let entry = HistoryEntry::new(
+        "op.power_plan_create",
+        "system",
+        "Ultimate Performance plan created",
+        "safe",
     )
-}
-
-#[tauri::command(async)]
-fn remove_dpi_service(
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<ToolResult> {
-    let _operation = state.operations.begin(
-        &["dpi:runtime", "dpi:logs"],
-        "XecDPI servisi kaldırılıyor",
-        false,
-    )?;
-    track_dpi(
-        &state,
-        "remove_service",
-        dpi::remove_service(&app, &state.storage, consent),
-    )
-}
-
-#[tauri::command(async)]
-fn start_dpi(
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<ToolResult> {
-    let _operation = state.operations.begin(
-        &["dpi:runtime", "dpi:configuration", "dpi:lists", "dpi:logs"],
-        "XecDPI başlatılıyor",
-        false,
-    )?;
-    track_dpi(&state, "start", dpi::start(&app, &state.storage, consent))
-}
-
-#[tauri::command(async)]
-fn stop_dpi(
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<ToolResult> {
-    let _operation =
-        state
-            .operations
-            .begin(&["dpi:runtime", "dpi:logs"], "XecDPI durduruluyor", false)?;
-    track_dpi(&state, "stop", dpi::stop(&app, &state.storage, consent))
-}
-
-#[tauri::command(async)]
-fn restart_dpi(
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<ToolResult> {
-    let _operation = state.operations.begin(
-        &["dpi:runtime", "dpi:configuration", "dpi:lists", "dpi:logs"],
-        "XecDPI yeniden başlatılıyor",
-        false,
-    )?;
-    track_dpi(
-        &state,
-        "restart",
-        dpi::restart(&app, &state.storage, consent),
-    )
-}
-
-#[tauri::command(async)]
-fn set_dpi_engine(
-    engine: String,
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<dpi::DpiStatus> {
-    let _operation = state.operations.begin(
-        &["dpi:runtime", "dpi:configuration", "dpi:lists", "dpi:logs"],
-        "XecDPI motoru değiştiriliyor",
-        false,
-    )?;
-    track_dpi(
-        &state,
-        "set_engine",
-        dpi::set_engine(&app, &state.storage, &engine, consent),
-    )
-}
-
-#[tauri::command(async)]
-fn cleanup_dpi(
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<ToolResult> {
-    let _operation =
-        state
-            .operations
-            .begin(&["dpi:runtime", "dpi:logs"], "XecDPI temizleniyor", false)?;
-    track_dpi(
-        &state,
-        "cleanup",
-        dpi::cleanup(&app, &state.storage, consent),
-    )
-}
-
-#[tauri::command(async)]
-fn set_dpi_startup(
-    enabled: bool,
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<ToolResult> {
-    let _operation = state.operations.begin(
-        &["dpi:runtime", "dpi:logs"],
-        "XecDPI başlangıç ayarı değiştiriliyor",
-        false,
-    )?;
-    track_dpi(
-        &state,
-        "set_startup",
-        dpi::set_startup(&app, &state.storage, enabled, consent),
-    )
-}
-
-#[tauri::command(async)]
-fn install_dpi_driver(
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<ToolResult> {
-    let _operation = state.operations.begin(
-        &["dpi:runtime", "dpi:logs"],
-        "WinDivert sürücüsü kuruluyor",
-        false,
-    )?;
-    track_dpi(
-        &state,
-        "install_driver",
-        dpi::install_driver(&app, &state.storage, consent),
-    )
-}
-
-#[tauri::command(async)]
-fn remove_dpi_driver(
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<ToolResult> {
-    let _operation = state.operations.begin(
-        &["dpi:runtime", "dpi:logs"],
-        "WinDivert sürücüsü kaldırılıyor",
-        false,
-    )?;
-    track_dpi(
-        &state,
-        "remove_driver",
-        dpi::remove_driver(&app, &state.storage, consent),
-    )
-}
-
-#[tauri::command(async)]
-fn check_dpi_connectivity(state: State<'_, AppState>) -> ApiResult<Vec<dpi::DpiCheck>> {
-    track_dpi(
-        &state,
-        "connectivity",
-        dpi::check_connectivity(&state.storage),
-    )
-}
-
-#[tauri::command(async)]
-fn run_dpi_blockcheck(
-    target: String,
-    consent: bool,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> ApiResult<Vec<dpi::DpiCheck>> {
-    let _operation = state.operations.begin(
-        &["dpi:runtime", "dpi:logs"],
-        "DPI bağlantı testi çalışıyor",
-        false,
-    )?;
-    track_dpi(
-        &state,
-        "blockcheck",
-        dpi::blockcheck(&app, &state.storage, &target, consent),
-    )
+    .details(vec![format!("guid={guid}")]);
+    state.storage.record(entry, None)?;
+    Ok(guid)
 }
 
 #[tauri::command(async)]

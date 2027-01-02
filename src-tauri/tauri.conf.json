@@ -48,13 +48,10 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
-    "publisher": "WinCore X",
-    "copyright": "© 2026 WinCore X",
+    "publisher": "DedXec Hub",
+    "copyright": "© 2027 DedXec Hub",
     "category": "Utility",
     "licenseFile": "license.txt",
-    "resources": {
-      "resources/xecdi/": "xecdi/"
-    },
     "shortDescription": "Windows system control center",
     "longDescription": "WinCore X combines system monitoring, optimization, cleanup, security management and hardware diagnostics in one professional desktop application.",
     "windows": {
