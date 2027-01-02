@@ -321,7 +321,9 @@ jobs:
           if ($prefs.theme -eq '') { $prefs.theme = 'dark' }
           if ($prefs.language -eq '') { $prefs.language = 'tr' }
           # Typed String field (trim-only normalization) carries the sentinel.
-          $prefs.last_update_version = $sentinel
+          # Add-Member -Force: direct assignment fails when the property is absent
+          # (e.g. preferences.json not yet written by the legacy app).
+          $prefs | Add-Member -NotePropertyName 'last_update_version' -NotePropertyValue $sentinel -Force
           $prefs | ConvertTo-Json -Depth 10 | Set-Content $prefsPath -Encoding UTF8
 
           $histPath = Join-Path $dataDir 'history.json'
