@@ -1,0 +1,336 @@
+name: Upgrade test (isolated)
+
+# Manual-only, disposable upgrade validation:
+# genuine v0.78.48 release installer -> freshly built v0.79.29 (pinned commit).
+# Runs only on ephemeral GitHub-hosted Windows runners; no production secrets,
+# no signing keys, no real user data, read-only token.
+#
+# NOTE: workflow_dispatch requires this file on the default branch (main);
+# until then it can be committed to the release branch but not dispatched.
+#
+# GUI limitation: hosted runners have a desktop session, but window focus and
+# rendering can be flaky. This test therefore asserts only that a visible main
+# window appears (non-zero handle + non-empty title) within a bounded timeout;
+# it performs no clicks or visual assertions.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned by E5.12 audit: never dispatchable with arbitrary values.
+  EXPECTED_COMMIT: "c5c0c557a6d793722a5c5a6f9a0a12f4b7d760df"
+  OLD_TAG: "v0.78.48"
+  EXPECTED_OLD_VERSION: "0.78.48"
+  EXPECTED_NEW_VERSION: "0.79.29"
+
+jobs:
+  build:
+    name: Build v0.79.29 installer (unsigned, test-only)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact release commit
+        uses: actions/checkout@v4
+        with:
+          ref: "c5c0c557a6d793722a5c5a6f9a0a12f4b7d760df"
+
+      - name: Verify checked-out commit
+        shell: pwsh
+        run: |
+          $head = (git rev-parse HEAD).Trim()
+          Write-Host "HEAD=$head EXPECTED=$env:EXPECTED_COMMIT"
+          if ($head -ne $env:EXPECTED_COMMIT) { throw "Checked-out commit $head is not the pinned $env:EXPECTED_COMMIT" }
+
+      - name: Assert no production signing secrets are present
+        shell: pwsh
+        run: |
+          # Unsigned-build feasibility guard: this job must not depend on (or
+          # leak) production signing material. The Tauri CLI builds the NSIS
+          # bundle without updater signing when these are unset; if a future
+          # CLI version hard-requires them, this step documents the intent and
+          # the build step below will fail loudly instead of silently signing.
+          foreach ($name in 'TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD') {
+            if (-not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($name))) {
+              throw "Unexpected signing environment variable present: $name"
+            }
+          }
+          Write-Host "No signing secrets in environment (expected)."
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build NSIS installer
+        run: npx tauri build --bundles nsis
+
+      - name: Upload built installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: wincorex-0.79.29-test-installer
+          path: src-tauri/target/release/bundle/nsis/*_x64-setup.exe
+          if-no-files-found: error
+
+  upgrade-test:
+    name: Silent upgrade v0.78.48 -> v0.79.29 (synthetic data)
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      TEST_ROOT: ${{ runner.temp }}\WinCoreUpgradeTest
+      APP_DIR: ${{ runner.temp }}\WinCoreUpgradeTest\App
+      EVIDENCE_DIR: ${{ runner.temp }}\WinCoreUpgradeTest\evidence
+    steps:
+      - name: Prepare evidence directory
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:EVIDENCE_DIR, $env:TEST_ROOT | Out-Null
+          "runner=$env:RUNNER_NAME image=$env:ImageVersion commit=$env:EXPECTED_COMMIT old_tag=$env:OLD_TAG" |
+            Set-Content "$env:EVIDENCE_DIR\environment.txt"
+          Get-ComputerInfo -Property WindowsProductName, WindowsVersion, OsBuildNumber |
+            Format-List | Out-File "$env:EVIDENCE_DIR\os.txt"
+
+      - name: Download built v0.79.29 installer
+        uses: actions/download-artifact@v4
+        with:
+          name: wincorex-0.79.29-test-installer
+          path: ${{ env.TEST_ROOT }}\new
+
+      - name: Download genuine previous release installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:TEST_ROOT\old" | Out-Null
+          gh release download $env:OLD_TAG --repo ${{ github.repository }} `
+            --pattern 'WinCore.X_0.78.48_x64-setup.exe' --dir "$env:TEST_ROOT\old"
+          $old = Get-ChildItem "$env:TEST_ROOT\old\*_x64-setup.exe" | Select-Object -First 1
+          if (-not $old) { throw "Previous release installer not found after download" }
+          Get-FileHash $old.FullName -Algorithm SHA256 |
+            Format-List | Out-File "$env:EVIDENCE_DIR\old-installer-sha256.txt"
+          Get-FileHash (Get-ChildItem "$env:TEST_ROOT\new\*_x64-setup.exe" | Select-Object -First 1).FullName -Algorithm SHA256 |
+            Format-List | Out-File "$env:EVIDENCE_DIR\new-installer-sha256.txt"
+
+      - name: Test old install, synthetic data, upgrade, launch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $old = (Get-ChildItem "$env:TEST_ROOT\old\*_x64-setup.exe" | Select-Object -First 1).FullName
+          $new = (Get-ChildItem "$env:TEST_ROOT\new\*_x64-setup.exe" | Select-Object -First 1).FullName
+          $dataDir = Join-Path $env:APPDATA 'com.wincorex.app'
+          $sentinel = 'e56-synthetic-sentinel'
+
+          function Wait-ForCondition([string]$label, [int]$timeoutSec, [scriptblock]$check) {
+            $deadline = (Get-Date).AddSeconds($timeoutSec)
+            while ((Get-Date) -lt $deadline) {
+              try { if (& $check) { Write-Host "Condition met: $label"; return } } catch {}
+              Start-Sleep -Seconds 2
+            }
+            throw "Timed out after ${timeoutSec}s waiting for: $label"
+          }
+
+          function Get-UninstallEntries {
+            $roots = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+            @(Get-ItemProperty $roots -ErrorAction SilentlyContinue |
+              Where-Object { $_.DisplayName -eq 'WinCore X' })
+          }
+
+          function Get-AppExe {
+            $exe = Get-ChildItem $env:APP_DIR -Filter '*.exe' -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+            if ($exe) { return $exe.FullName }
+            return $null
+          }
+
+          function Invoke-SilentInstall([string]$installer, [string]$label, [string]$expectedVersion) {
+            Write-Host "Installing $label silently from $installer"
+            $p = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$env:APP_DIR" -Wait -PassThru
+            Write-Host "$label installer exit code: $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { throw "$label silent install failed with exit code $($p.ExitCode)" }
+            # NSIS may spawn a child process; poll until exe + registry agree.
+            Wait-ForCondition "$label exe+registry at $expectedVersion" 120 {
+              $exe = Get-AppExe
+              if (-not $exe) { return $false }
+              if ((Get-Item $exe).VersionInfo.FileVersion -ne $expectedVersion) { return $false }
+              $e = Get-UninstallEntries
+              return ($e.Count -eq 1 -and $e[0].DisplayVersion -eq $expectedVersion)
+            }
+          }
+
+          function Assert-InstallRegistration([string]$expectedVersion) {
+            $entries = Get-UninstallEntries
+            if ($entries.Count -ne 1) { throw "Expected exactly 1 WinCore X uninstall entry, found $($entries.Count)" }
+            if ($entries[0].DisplayVersion -ne $expectedVersion) {
+              throw "DisplayVersion mismatch: got $($entries[0].DisplayVersion), expected $expectedVersion"
+            }
+            $loc = (($entries[0].InstallLocation -replace '^"|"$', '') -replace '\\+$', '')
+            $want = ($env:APP_DIR -replace '\\+$', '')
+            if (-not $loc.Equals($want, [StringComparison]::OrdinalIgnoreCase)) {
+              throw "InstallLocation mismatch: got '$loc', expected '$want'"
+            }
+            Write-Host "Registration OK: v$expectedVersion at $loc"
+            return $entries[0]
+          }
+
+          function Invoke-AppLaunch([string]$label) {
+            $exe = Get-AppExe
+            if (-not $exe) { throw "Application executable not found in $env:APP_DIR" }
+            Write-Host "Launching ${label}: $exe"
+            $proc = Start-Process -FilePath $exe -PassThru
+            # Require a visible main window (bounded poll). GUI on hosted
+            # runners can be slow/flaky; we assert handle+title only.
+            $deadline = (Get-Date).AddSeconds(30)
+            $shown = $false
+            while ((Get-Date) -lt $deadline) {
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "$label exited early with code $($proc.ExitCode)" }
+              if ($proc.MainWindowHandle -ne 0 -and -not [string]::IsNullOrWhiteSpace($proc.MainWindowTitle)) {
+                $shown = $true
+                Write-Host "$label main window visible: PID=$($proc.Id) Title='$($proc.MainWindowTitle)' Handle=$($proc.MainWindowHandle)"
+                break
+              }
+              Start-Sleep -Seconds 2
+            }
+            if (-not $shown) { throw "$label produced no visible main window within 30s (GUI limitation or startup failure)" }
+            try { $null = $proc.CloseMainWindow() } catch {}
+            Start-Sleep -Seconds 3
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+          }
+
+          function Assert-PreferencesFixture($p) {
+            foreach ($f in 'theme', 'language', 'profile') {
+              if ($p.PSObject.Properties[$f] -eq $null -or $p.$f -isnot [string]) {
+                throw "preferences fixture invalid: required string field '$f' missing"
+              }
+            }
+            if ($p.last_update_version -ne $sentinel) { throw "preferences fixture invalid: sentinel not in typed last_update_version field" }
+          }
+
+          function Assert-HistoryFixture($h) {
+            if (@($h).Count -lt 1) { throw "history fixture invalid: empty" }
+            $e = @($h | Where-Object { $_.id -eq $sentinel } | Select-Object -First 1)
+            if ($e.Count -lt 1) { throw "history fixture invalid: sentinel entry missing" }
+            foreach ($f in 'timestamp', 'operation', 'category', 'description', 'risk') {
+              if ($e[0].$f -isnot [string] -or [string]::IsNullOrEmpty($e[0].$f)) { throw "history fixture invalid: field '$f'" }
+            }
+            foreach ($f in 'undoable', 'undone') {
+              if ($e[0].PSObject.Properties[$f] -eq $null) { throw "history fixture invalid: field '$f'" }
+            }
+            if (@($e[0].details).Count -lt 0 -or $e[0].details -eq $null) { throw "history fixture invalid: details" }
+          }
+
+          function Assert-RollbackFixture($r) {
+            $prop = $r.PSObject.Properties[$sentinel]
+            if ($prop -eq $null) { throw "rollbacks fixture invalid: sentinel key missing" }
+            $v = $prop.Value
+            $variant = $v.PSObject.Properties | Select-Object -First 1
+            if ($variant -eq $null -or $variant.Name -ne 'FirewallConfig') {
+              throw "rollbacks fixture invalid: sentinel value is not a FirewallConfig variant"
+            }
+            if ($variant.Value.file -isnot [string]) { throw "rollbacks fixture invalid: FirewallConfig.file missing" }
+          }
+
+          # 1) Install genuine previous release
+          Invoke-SilentInstall $old 'v0.78.48' $env:EXPECTED_OLD_VERSION
+          Invoke-AppLaunch 'v0.78.48'
+          Assert-InstallRegistration $env:EXPECTED_OLD_VERSION | Out-Null
+
+          # 2) Schema-valid synthetic fixtures (storage.rs shapes)
+          if (-not (Test-Path $dataDir)) { throw "Data directory not created by old app launch: $dataDir" }
+          $prefsPath = Join-Path $dataDir 'preferences.json'
+          $prefs = if (Test-Path $prefsPath) { Get-Content $prefsPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+          foreach ($f in 'theme', 'language', 'profile') {
+            if ($prefs.PSObject.Properties[$f] -eq $null) { $prefs | Add-Member -NotePropertyName $f -NotePropertyValue '' -Force }
+          }
+          if ($prefs.theme -eq '') { $prefs.theme = 'dark' }
+          if ($prefs.language -eq '') { $prefs.language = 'tr' }
+          # Typed String field (trim-only normalization) carries the sentinel.
+          $prefs.last_update_version = $sentinel
+          $prefs | ConvertTo-Json -Depth 10 | Set-Content $prefsPath -Encoding UTF8
+
+          $histPath = Join-Path $dataDir 'history.json'
+          $hist = @()
+          if (Test-Path $histPath) { $hist = @(Get-Content $histPath -Raw | ConvertFrom-Json) }
+          $hist = @([pscustomobject]@{
+            id = $sentinel
+            timestamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            operation = 'upgrade-test-fixture'
+            category = 'test'
+            description = 'Synthetic entry created by upgrade-test workflow'
+            risk = 'none'
+            undoable = $false
+            undone = $false
+            details = @('synthetic')
+          }) + @($hist | Where-Object { $_.id -ne $sentinel })
+          $hist | ConvertTo-Json -Depth 10 | Set-Content $histPath -Encoding UTF8
+
+          $rollPath = Join-Path $dataDir 'rollbacks.json'
+          $roll = [pscustomobject]@{}
+          if ((Test-Path $rollPath) -and ((Get-Content $rollPath -Raw).Trim())) {
+            $roll = Get-Content $rollPath -Raw | ConvertFrom-Json
+          }
+          $roll | Add-Member -NotePropertyName $sentinel -NotePropertyValue ([pscustomobject]@{
+            FirewallConfig = [pscustomobject]@{ file = 'C:\synthetic-sentinel.txt' }
+          }) -Force
+          $roll | ConvertTo-Json -Depth 10 | Set-Content $rollPath -Encoding UTF8
+
+          # Validate fixtures against storage schemas BEFORE upgrade
+          Assert-PreferencesFixture (Get-Content $prefsPath -Raw | ConvertFrom-Json)
+          Assert-HistoryFixture @(Get-Content $histPath -Raw | ConvertFrom-Json)
+          Assert-RollbackFixture (Get-Content $rollPath -Raw | ConvertFrom-Json)
+          Write-Host 'Synthetic fixtures validated against storage schemas.'
+
+          Get-FileHash $prefsPath, $histPath, $rollPath -Algorithm SHA256 |
+            ForEach-Object { "$(Split-Path $_.Path -Leaf) $($_.Hash)" } |
+            Set-Content "$env:EVIDENCE_DIR\data-before-upgrade.txt"
+          Copy-Item $prefsPath, $histPath, $rollPath $env:EVIDENCE_DIR -Force
+
+          # 3) Silent upgrade to the newly built installer (same install dir)
+          Invoke-SilentInstall $new 'v0.79.29' $env:EXPECTED_NEW_VERSION
+          $entry = Assert-InstallRegistration $env:EXPECTED_NEW_VERSION
+          $entry | Select-Object DisplayName, DisplayVersion, InstallLocation, Publisher |
+            Format-List | Out-File "$env:EVIDENCE_DIR\uninstall-after-upgrade.txt"
+
+          $vi = (Get-AppExe | Get-Item).VersionInfo
+          Write-Host "Exe FileVersion=$($vi.FileVersion) ProductVersion=$($vi.ProductVersion) ProductName=$($vi.ProductName)"
+          if ($vi.FileVersion -ne $env:EXPECTED_NEW_VERSION) { throw "Exe FileVersion mismatch: $($vi.FileVersion)" }
+
+          # 4) Launch upgraded app; documented migrations may rewrite files,
+          #    so hash equality is NOT required -- sentinel survival is.
+          Invoke-AppLaunch 'v0.79.29'
+
+          $files = @($prefsPath, $histPath, $rollPath)
+          foreach ($f in $files) {
+            if (-not (Test-Path $f)) { throw "Data file missing after upgrade+launch: $f" }
+            $null = Get-Content $f -Raw | ConvertFrom-Json
+          }
+          # Re-validate full schemas post-upgrade, then sentinel persistence.
+          Assert-PreferencesFixture (Get-Content $prefsPath -Raw | ConvertFrom-Json)
+          Assert-HistoryFixture @(Get-Content $histPath -Raw | ConvertFrom-Json)
+          Assert-RollbackFixture (Get-Content $rollPath -Raw | ConvertFrom-Json)
+          Write-Host 'All synthetic sentinels survived upgrade and relaunch.'
+
+          Get-FileHash $prefsPath, $histPath, $rollPath -Algorithm SHA256 |
+            ForEach-Object { "$(Split-Path $_.Path -Leaf) $($_.Hash)" } |
+            Set-Content "$env:EVIDENCE_DIR\data-after-upgrade.txt"
+          "PASS: silent upgrade, registration+location, version, identifier data dir, schema-valid sentinels, visible-window launch" |
+            Set-Content "$env:EVIDENCE_DIR\result.txt"
+
+      - name: Upload sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-test-evidence
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: warn
